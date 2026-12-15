@@ -1,0 +1,33 @@
+name: Android checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run JVM tests
+        shell: powershell
+        run: .\test.ps1
+      - name: Install SDK components
+        shell: powershell
+        run: |
+          $manager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+          & $manager 'platforms;android-35' 'build-tools;35.0.0'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build and verify disposable APK
+        shell: powershell
+        run: .\build.ps1

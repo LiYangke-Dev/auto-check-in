@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="format-detection" content="telephone=no">
+<title>AutoCheckIn 地图选点</title>
+<link rel="stylesheet" href="leaflet.css">
+<style>
+/* AutoCheckIn 地图选点页：配色与 Main 的 bg/card/ink/muted/blue/pale 保持一致。
+   所有依赖均在本地 assets 中，只有高德瓦片需要联网。
+   地图页内部坐标统一用 GCJ-02（高德瓦片坐标系）；Java 端负责 WGS-84 与 GCJ-02 的换算。 */
+:root {
+  --bg: #f3f5fa;
+  --card: #ffffff;
+  --ink: #15223b;
+  --muted: #596882;
+  --blue: #215edc;
+  --pale: #e6eeff;
+  --line: #dfe5ef;
+  --attr-bg: rgba(255, 255, 255, 0.86);
+  --shadow: 0 6px 18px rgba(16, 32, 64, 0.18);
+}
+html[data-theme="dark"] {
+  --bg: #11141a;
+  --card: #20252e;
+  --ink: #f1f5ff;
+  --muted: #a8b4c9;
+  --blue: #91baff;
+  --pale: #253756;
+  --line: #303845;
+  --attr-bg: rgba(17, 20, 26, 0.84);
+  --shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+body {
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#map {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--bg);
+  outline: none;
+}
+.leaflet-container {
+  background: var(--bg);
+  font-family: inherit;
+}
+
+/* 黑夜模式：高德标准瓦片只有亮色，用常规滤镜压暗地图，避免在 Main 的深色界面里刺眼。
+   滤镜只作用于瓦片层，标记、缩放按钮和署名不受影响。 */
+html[data-theme="dark"] .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.95);
+}
+
+/* 缩放按钮：跟随明暗主题，触摸目标 44px。 */
+.leaflet-container .leaflet-bar {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  background: var(--card);
+}
+.leaflet-container .leaflet-bar a,
+.leaflet-container .leaflet-bar a:hover {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  text-indent: 0;
+}
+.leaflet-container .leaflet-bar a:hover {
+  color: var(--blue);
+}
+.leaflet-container .leaflet-bar a:last-child {
+  border-bottom: none;
+}
+.leaflet-container .leaflet-bar a.leaflet-disabled {
+  color: var(--muted);
+  opacity: 0.45;
+}
+
+/* 高德地图署名（以及 Leaflet 前缀）：始终显示在地图右下角，不遮挡。 */
+.leaflet-container .leaflet-control-attribution {
+  background: var(--attr-bg) !important;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 2px 6px;
+  border-radius: 8px 0 0 0;
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--blue) !important;
+  text-decoration: none;
+}
+
+/* 选点标记：纯 CSS 的 divIcon 图钉，不依赖 marker 图片。 */
+.ac-pin-wrap {
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+.ac-pin {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--blue);
+  border: 3px solid #ffffff;
+  box-shadow: 0 5px 14px rgba(10, 20, 40, 0.38);
+}
+.ac-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+html[data-theme="dark"] .ac-pin {
+  border-color: #f1f5ff;
+}
+
+/* 瓦片加载失败提示：不阻塞地图操作。 */
+#tile-warning {
+  position: fixed;
+  left: 50%;
+  bottom: 30px;
+  transform: translateX(-50%);
+  z-index: 1100;
+  display: none;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.45;
+}
+#tile-warning.show {
+  display: flex;
+}
+#tile-warning span {
+  flex: 1 1 auto;
+}
+#tile-warning button {
+  flex: 0 0 auto;
+  margin-left: 10px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--pale);
+  color: var(--blue);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="地图选点"></div>
+<div id="tile-warning" role="status" aria-live="polite">
+  <span>地图瓦片加载失败，请检查网络连接</span>
+  <button type="button" id="tile-retry">重试</button>
+</div>
+<script src="leaflet.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* 与 Android 端的 AutoCheckInBridge 通信：只暴露选点、就绪、致命错误三个回调。
+     参数个数必须与 Java 端 @JavascriptInterface 签名严格一致（WebView 按参数个数匹配方法），
+     所以 onReady 不传参，onPick 固定两个字符串，onFatal 固定一个字符串。
+     在普通浏览器里打开时没有该对象，页面仍可独立工作。 */
+  function callReady() {
+    try {
+      if (window.AutoCheckInBridge) window.AutoCheckInBridge.onReady();
+    } catch (e) { /* 忽略：例如浏览器测试环境 */ }
+  }
+  function callPick(lat, lng) {
+    try {
+      if (window.AutoCheckInBridge) window.AutoCheckInBridge.onPick(String(lat), String(lng));
+    } catch (e) { /* 忽略 */ }
+  }
+  function callFatal(message) {
+    try {
+      if (window.AutoCheckInBridge) window.AutoCheckInBridge.onFatal(String(message));
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function setupTheme(mode) {
+    document.documentElement.setAttribute('data-theme', mode === 'dark' ? 'dark' : 'light');
+  }
+  function initialTheme() {
+    var h = String(location.hash || '').toLowerCase();
+    if (h === '#dark') return 'dark';
+    if (h === '#light') return 'light';
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    } catch (e) { /* 忽略 */ }
+    return 'light';
+  }
+  setupTheme(initialTheme());
+
+  /* 页面只做本地地图；所有 <a> 导航一律拦掉，Android 端 WebViewClient 还会再拦一次。 */
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el.nodeType === 1) {
+      if (el.tagName === 'A') {
+        e.preventDefault();
+        return;
+      }
+      el = el.parentNode;
+    }
+  }, true);
+
+  if (!window.L || typeof window.L.map !== 'function') {
+    callFatal('地图组件加载失败，请重新安装应用后再试');
+    return;
+  }
+
+  /* 高德瓦片（GCJ-02）。z=19 返回空图，所以瓦片和地图的最大级别都限制在 18。
+     本页所有坐标（init/setPoint/centerTo 入参、onPick 回传、标记位置）都是 GCJ-02，
+     由 Android 端 MapGeo 在边界处与 WGS-84 互转。 */
+  var TILE_URL = 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
+  var TILE_SUBDOMAINS = ['1', '2', '3', '4'];
+  /* 地图署名：高德瓦片 + 搜索数据来源（Android 端搜索直接请求 Photon，使用 OSM 数据）。
+     放在同一个 attribution 字符串里，避免 Leaflet 用逗号拼接成两段。 */
+  var TILE_ATTRIBUTION = '&copy; <a href="https://www.amap.com/">高德地图</a> / 搜索 &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (Photon)';
+  var DEFAULT_LAT = 35.0;
+  var DEFAULT_LNG = 105.0;
+  var DEFAULT_ZOOM = 4;
+  var MIN_ZOOM = 3;
+  var MAX_ZOOM = 18;
+
+  var map = null;
+  var tiles = null;
+  var marker = null;
+  var icon = null;
+  var tileOk = 0;
+  var errorsSinceOk = 0;
+
+  function round6(v) { return Math.round(v * 1e6) / 1e6; }
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function showTileWarning() {
+    var w = document.getElementById('tile-warning');
+    if (w) w.className = 'show';
+  }
+  function hideTileWarning() {
+    var w = document.getElementById('tile-warning');
+    if (w) w.className = '';
+  }
+
+  function placeMarker(lat, lng) {
+    if (!marker) {
+      marker = L.marker([lat, lng], {
+        icon: icon,
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: 900
+      }).addTo(map);
+    } else {
+      marker.setLatLng([lat, lng]);
+    }
+  }
+
+  try {
+    map = L.map('map', {
+      center: [DEFAULT_LAT, DEFAULT_LNG],
+      zoom: DEFAULT_ZOOM,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
+      zoomControl: true,
+      attributionControl: false,
+      worldCopyJump: false,
+      maxBounds: [[-85.05112878, -180], [85.05112878, 180]],
+      maxBoundsViscosity: 1.0
+    });
+
+    /* 用不带旗帜的 Leaflet 署名前缀，避免默认前缀里的 SVG 干扰中文界面。 */
+    L.control.attribution({
+      position: 'bottomright',
+      prefix: '<a href="https://leafletjs.com" title="A JavaScript library for interactive maps">Leaflet</a>'
+    }).addTo(map);
+
+    icon = L.divIcon({
+      className: 'ac-pin-wrap',
+      html: '<div class="ac-pin"></div>',
+      iconSize: [44, 48],
+      iconAnchor: [22, 45]
+    });
+
+    tiles = L.tileLayer(TILE_URL, {
+      subdomains: TILE_SUBDOMAINS,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
+      attribution: TILE_ATTRIBUTION
+    }).addTo(map);
+
+    tiles.on('tileload', function () {
+      tileOk += 1;
+      errorsSinceOk = 0;
+      hideTileWarning();
+    });
+    tiles.on('tileerror', function () {
+      errorsSinceOk += 1;
+      /* 开头一张瓦片都没加载成功时，出现两次错误就提示；已经能看图后，连续四次失败才提示。 */
+      if (errorsSinceOk >= 2 && (tileOk === 0 || errorsSinceOk >= 4)) showTileWarning();
+    });
+
+    var tileRetry = document.getElementById('tile-retry');
+    if (tileRetry) {
+      tileRetry.addEventListener('click', function () {
+        hideTileWarning();
+        errorsSinceOk = 0;
+        if (tiles) tiles.redraw();
+      });
+    }
+
+    /* 点地图：把 GCJ-02 坐标规整到 6 位小数后落点，并回传 Android 端（Java 再转成 WGS-84）。 */
+    map.on('click', function (e) {
+      if (!e || !e.latlng) return;
+      var lat = clamp(round6(e.latlng.lat), -90, 90);
+      var lng = clamp(round6(e.latlng.lng), -180, 180);
+      if (!isFinite(lat) || !isFinite(lng)) return;
+      placeMarker(lat, lng);
+      callPick(lat.toFixed(6), lng.toFixed(6));
+    });
+
+    window.AutoCheckInMap = {
+      ready: true,
+      /* Android 端页面就绪后调用：lat/lng 为 GCJ-02；hasPoint 为 true 时落标记并居中，否则只移动视野。 */
+      init: function (hasPoint, lat, lng, zoom) {
+        lat = Number(lat);
+        lng = Number(lng);
+        zoom = Number(zoom);
+        if (!isFinite(lat) || !isFinite(lng)) { lat = DEFAULT_LAT; lng = DEFAULT_LNG; }
+        if (!isFinite(zoom) || zoom < MIN_ZOOM || zoom > MAX_ZOOM) zoom = 16;
+        if (hasPoint) placeMarker(lat, lng);
+        map.setView([lat, lng], zoom, { animate: false });
+      },
+      /* 搜索 / 手动输入的结果：lat/lng 为 GCJ-02，移动标记，必要时居中。 */
+      setPoint: function (lat, lng, center, zoom) {
+        lat = Number(lat);
+        lng = Number(lng);
+        if (!isFinite(lat) || !isFinite(lng)) return;
+        placeMarker(lat, lng);
+        if (center) {
+          zoom = Number(zoom);
+          if (!isFinite(zoom) || zoom < MIN_ZOOM || zoom > MAX_ZOOM) zoom = 16;
+          map.setView([lat, lng], zoom, { animate: true, duration: 0.35 });
+        }
+      },
+      /* 只移动视野，不动标记；lat/lng 为 GCJ-02，"定位到我" 成功后用它把地图移到当前位置。 */
+      centerTo: function (lat, lng, zoom) {
+        lat = Number(lat);
+        lng = Number(lng);
+        zoom = Number(zoom);
+        if (!isFinite(lat) || !isFinite(lng)) return;
+        if (!isFinite(zoom) || zoom < MIN_ZOOM || zoom > MAX_ZOOM) zoom = 16;
+        map.setView([lat, lng], zoom, { animate: true, duration: 0.35 });
+      },
+      /* 页面加载后 Android 端再同步一次当前主题（也支持 #dark / #light）。 */
+      setTheme: function (mode) {
+        setupTheme(mode);
+      }
+    };
+
+    callReady();
+  } catch (err) {
+    window.AutoCheckInMap = null;
+    callFatal('地图初始化失败，请重试');
+  }
+})();
+</script>
+</body>
+</html>

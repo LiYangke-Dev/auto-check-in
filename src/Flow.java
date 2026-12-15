@@ -1,0 +1,883 @@
+package com.autocheck.app;
+import android.accessibilityservice.*;
+import android.view.accessibility.*;
+import android.view.*;
+import android.app.*;
+import android.os.*;
+import android.graphics.*;
+import android.content.*;
+import android.content.pm.*;
+import android.provider.Settings;
+import android.net.Uri;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
+
+public class Flow extends AccessibilityService {
+ static volatile Flow active;
+ static volatile Monitor runningMonitor;
+ static boolean seenService;
+ boolean boundBefore;
+ static final AtomicBoolean busy=new AtomicBoolean();
+ volatile String lifecycle="等待连接";
+ volatile boolean retired;
+ public void onAccessibilityEvent(AccessibilityEvent e){
+  if(!retired&&active==null&&getServiceInfo()!=null)connected();
+ }
+ static boolean enhanced(Context c){return Timer.p(c).getBoolean("extraViews",false);}
+ boolean reportedExtra(){
+  AccessibilityServiceInfo info=getServiceInfo();
+  return info!=null&&(info.flags&AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)!=0;
+ }
+ boolean applyViews(boolean extra){
+  try{
+   AccessibilityServiceInfo info=getServiceInfo();
+   if(info==null)return false;
+   int bit=AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+   int flags=extra?info.flags|bit:info.flags&~bit;
+   if(flags!=info.flags){info.flags=flags;setServiceInfo(info);}
+   return reportedExtra()==extra;
+  }catch(RuntimeException ex){return false;}
+ }
+ void connected(){
+  if(active==this)return;
+  Report.event(this,boundBefore?7:seenService?1:0);
+  seenService=true;boundBefore=true;
+  if(!applyViews(enhanced(this)))Report.event(this,18);
+  lifecycle="已连接";active=this;Access.changed(this,true);
+  Retry.main.post(()->{if(active==this)Retry.connected(getApplicationContext());});
+ }
+ volatile Monitor monitor;
+ volatile Retry.Ticket ticket;
+ void stopRun(){Monitor m=runningMonitor;if(m!=null)m.cancel();}
+ void checkpoint()throws InterruptedException{if(mockStarted&&(!MockLocation.running()||!MockLocation.mockAppAllowed(this)))throw new InterruptedException("模拟定位中断，停止操作");Retry.Ticket t=ticket;if(t!=null)t.guard();Monitor m=monitor;if(m!=null)m.check();}
+ public void onInterrupt(){Report.event(this,4);if(active==this)stopRun();}
+ protected void onServiceConnected(){
+  super.onServiceConnected();retired=false;connected();
+ }
+ public boolean onUnbind(Intent i){
+  retired=true;lifecycle="系统解除绑定";
+  Report.event(this,2);Report.event(this,Access.selected(this)?12:5);
+  if(active==this){active=null;Access.changed(this,false);}
+  return super.onUnbind(i);
+ }
+ public void onDestroy(){Report.event(this,3);retired=true;lifecycle="服务已销毁";if(active==this){active=null;Access.changed(this,false);}if(monitor!=null&&monitor!=runningMonitor)monitor.close();super.onDestroy();}
+ String stage="准备";
+ void markStage(String name){
+  stage=name;Timer.p(this).edit().putInt("unfinishedStage",Diagnosis.stage(name)).apply();
+ }
+ void stage(String name){markStage(name);step("阶段 · "+name);}
+ void pageCheck(String page,String state,long start){
+  String line=Diagnosis.page(page,state,SystemClock.elapsedRealtime()-start);
+  if(!line.isEmpty())step(line);
+ }
+ PowerManager.WakeLock screen; int w,h;String pkg;long last;StringBuilder trace;
+ void step(String s){
+  if(monitor!=null)monitor.update(s);
+  long t=SystemClock.elapsedRealtime();
+  if(trace.length()>0)trace.append("\n");
+  trace.append(Timer.fmt(System.currentTimeMillis(),"HH:mm:ss")+"  +"+(t-last)+" ms  "+s);
+  last=t;
+ }
+ void check(boolean b,String err)throws Exception{if(!b)throw new Exception(err);}
+ void pause(int t)throws Exception{
+  for(int left=t;left>0;left-=100){checkpoint();Thread.sleep(Math.min(100,left));}
+  checkpoint();
+  if(active!=this)throw disconnected();
+ }
+ Exception disconnected(){
+  String detail=active!=null&&active!=this?"已连接新服务，旧任务停止":Access.status(this);
+  return new InterruptedException("服务已断开 · "+lifecycle+" · "+detail);
+ }
+ static class LaunchTimeout extends Exception{
+  final boolean seen;
+  LaunchTimeout(String name,boolean seen){super(name+" 未稳定进入前台");this.seen=seen;}
+ }
+ String homePackage(){
+  try{
+   Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+   ResolveInfo info=getPackageManager().resolveActivity(home,PackageManager.MATCH_DEFAULT_ONLY);
+   return info==null||info.activityInfo==null?"":info.activityInfo.packageName;
+  }catch(RuntimeException ex){return "";}
+ }
+ void awaitForeground(String name,Intent launch)throws Exception{
+  long start=SystemClock.elapsedRealtime(),deadline=start+LaunchRule.WAIT_MS;
+  boolean waited=false,targetSeen=false;
+  int stable=0,retries=0;
+  long lastRetryElapsed=-LaunchRule.MIN_RETRY_GAP_MS*2;
+  LaunchRule.Seen last=LaunchRule.Seen.NONE;
+  String home=homePackage();
+  while(SystemClock.elapsedRealtime()<deadline){
+   checkpoint();
+   Thread.sleep(180);
+   checkpoint();
+   if(active!=this){
+    if("得力e+定位确认".equals(stage)||waited||active!=null||!Access.enabled(this))throw disconnected();
+    waited=true;
+    stable=0;
+    step(name+" 前台确认期间无障碍断连，等待最多 8 秒 · "+lifecycle);
+    long lost=SystemClock.elapsedRealtime();
+    while(active==null&&SystemClock.elapsedRealtime()-lost<8000){
+     checkpoint();Thread.sleep(150);
+    }
+    checkpoint();
+    if(active!=this)throw disconnected();
+    deadline+=SystemClock.elapsedRealtime()-lost;
+    step("原服务恢复，重新确认前台");
+    continue;
+   }
+   checkPermissionWindow();
+   boolean visible=Controls.foreground(this);
+   if(active!=this){stable=0;continue;}
+   if(visible){
+    targetSeen=true;
+   }else{
+    AccessibilityNodeInfo root=getRootInActiveWindow();
+    LaunchRule.Seen seen=LaunchRule.classify(root==null?null:ControlRule.clean(root.getPackageName()),pkg,home);
+    if(seen!=LaunchRule.Seen.TARGET&&seen!=LaunchRule.Seen.NONE)last=seen;
+   }
+   if(visible&&stable==0)deadline=Math.max(deadline,Math.min(start+30000,SystemClock.elapsedRealtime()+2000));
+   stable=visible?stable+1:0;
+   if(stable>=3){step("已确认 "+name+" 进入前台");return;}
+   long elapsed=SystemClock.elapsedRealtime()-start;
+   KeyguardManager keyguard=getSystemService(KeyguardManager.class);
+   boolean unlocked=getSystemService(PowerManager.class).isInteractive()&&!keyguard.isDeviceLocked()&&!keyguard.isKeyguardLocked();
+   if(LaunchRule.retry(elapsed,lastRetryElapsed,retries,targetSeen,false,unlocked)){
+    retries++;
+    lastRetryElapsed=elapsed;
+    step("重新请求打开 "+name+"（第 "+retries+" 次）");
+    try{startActivity(launch);}catch(RuntimeException failed){step("重新请求打开 "+name+" 失败");}
+   }
+  }
+  if(active!=this)throw disconnected();
+  if(targetSeen)step("前台观察 · "+name+" 窗口已出现但未稳定在前台");
+  else step("前台观察 · 未出现"+name+"窗口"+(last==LaunchRule.Seen.NONE?"，无前台窗口":"，前台为"+LaunchRule.label(last)));
+  throw new LaunchTimeout(name,targetSeen);
+ }
+ void gesture(int x,int y,int to,int duration)throws Exception{
+  Path p=new Path();p.moveTo(x,y);if(to!=y)p.lineTo(x,to);
+  checkpoint();
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+  AtomicBoolean completed=new AtomicBoolean();
+  GestureResultCallback callback=new GestureResultCallback(){
+   public void onCompleted(GestureDescription g){completed.set(true);done.countDown();}
+   public void onCancelled(GestureDescription g){done.countDown();}
+  };
+  check(dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,duration)).build(),callback,new Handler(getMainLooper())),"系统拒绝手势");
+  check(done.await(duration+2500,java.util.concurrent.TimeUnit.MILLISECONDS)&&completed.get(),"手势未完成");
+  pause(150);
+ }
+ String label(AccessibilityNodeInfo n){return Controls.label(n);}
+ Rect box(AccessibilityNodeInfo n){Rect r=new Rect();n.getBoundsInScreen(r);return r;}
+
+ boolean front(AccessibilityNodeInfo root){return root!=null&&pkg.equals(String.valueOf(root.getPackageName()));}
+ AccessibilityNodeInfo find(String re){
+  return Controls.find(this,re);
+ }
+ static class Changed extends Exception{Changed(){this("前台应用已变化，已停止本次操作");} Changed(String message){super(message);}}
+ AccessibilityNodeInfo byId(String id){
+  return Controls.find(this,null,id);
+ }
+ void requireTarget()throws Exception{
+  checkpoint();
+  if(!getSystemService(PowerManager.class).isInteractive())throw new Changed("屏幕已熄灭，已停止本次操作");
+  if(!Controls.foreground(this)){
+   AccessibilityNodeInfo current=getRootInActiveWindow();
+   if(current==null||front(current))throw new Changed("目标窗口暂时不可读，已停止本次操作");
+   throw new Changed();
+  }
+  if(!"com.android.systemui".equals(pkg))check(!getSystemService(KeyguardManager.class).isDeviceLocked(),"屏幕重新锁定，已停止后续操作");
+ }
+ void tap(int x,int y)throws Exception{
+  requireTarget();
+  gesture(x,y,y,60);
+ }
+ void hit(AccessibilityNodeInfo n)throws Exception{
+  requireTarget();
+  check(n!=null&&n.refresh()&&Controls.usable(n,pkg)&&n.isEnabled(),"按钮不可用");
+  AccessibilityNodeInfo button=Controls.clickable(this,n);
+  if(button!=null){
+   requireTarget();
+   if(button.performAction(AccessibilityNodeInfo.ACTION_CLICK)){step("已请求控件点击");return;}
+  }
+  Rect r=box(n);
+  check(r.intersect(new Rect(0,0,w,h))&&!r.isEmpty(),"控件越界");
+  step("控件不支持直接点击，使用识别到的位置");tap(r.centerX(),r.centerY());
+ }
+ final java.util.HashMap<String,String> learned=new java.util.HashMap<>();
+ int calibrated;
+ void confirmPoint(String key)throws Exception{
+  String point=learned.remove(key);
+  if(point==null)return;
+  requireTarget();
+  if(ControlSettings.save(this,key,point)){
+   calibrated++;step("自动校准 · "+ControlSettings.titles[ControlSettings.index(key)]);
+  }
+ }
+ void hitAction(String key,AccessibilityNodeInfo n,String anchor)throws Exception{
+  learned.remove(key);
+  if(n!=null){
+   String point=ControlSettings.sample(this,key,n);
+   hit(n);
+   if(point!=null)learned.put(key,point);
+   return;
+  }
+  requireTarget();
+  check(find(anchor)!=null,"未确认所在页面，未使用校准点");
+  float[] point=ControlSettings.get(this,key,pkg);
+  check(point!=null,"未识别控件且没有适用的备用点位，请尝试增强模式并重新自动校准");
+  step("使用本机已校准点位");tap(Math.round(point[0]*w/100),Math.round(point[1]*h/100));
+ }
+ AccessibilityNodeInfo digit(char digit){
+  return Controls.find(this,Pattern.quote(String.valueOf(digit)),"key"+digit,"key_"+digit,"digit_"+digit,"keyguard_digit_"+digit,"num_pad_key_"+digit,"number_"+digit);
+ }
+
+ AccessibilityNodeInfo waitFor(String re,int ms)throws Exception{
+  long end=SystemClock.elapsedRealtime()+ms;
+  do{
+   if(Preflight.DELI.equals(pkg))guardPage();
+   AccessibilityNodeInfo n=find(re);if(n!=null)return n;
+   pause(120);
+  }while(SystemClock.elapsedRealtime()<end);
+  return null;
+ }
+ AccessibilityNodeInfo need(String re,int ms,String what)throws Exception{
+  long start=SystemClock.elapsedRealtime();
+  AccessibilityNodeInfo n;
+  try{n=waitFor(re,ms);}
+  catch(Exception ex){pageCheck(what,"中断",start);throw ex;}
+  pageCheck(what,n==null?"超时":"已识别",start);
+  check(n!=null,"等待"+what+"超时");return n;
+ }
+ void pressPinKey(int x,int y,int index)throws Exception{
+  Path point=new Path();point.moveTo(x,y);
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+  AtomicBoolean completed=new AtomicBoolean();
+  GestureResultCallback callback=new GestureResultCallback(){
+   public void onCompleted(GestureDescription g){completed.set(true);done.countDown();}
+   public void onCancelled(GestureDescription g){done.countDown();}
+  };
+  GestureDescription g=new GestureDescription.Builder()
+      .addStroke(new GestureDescription.StrokeDescription(point,0,95)).build();
+  String prefix="锁屏按键";
+  checkpoint();
+  check(dispatchGesture(g,callback,new Handler(getMainLooper())),prefix+"被系统拒绝");
+  check(done.await(2,java.util.concurrent.TimeUnit.SECONDS),prefix+"等待超时");
+  check(completed.get(),prefix+"被取消");
+ }
+ AccessibilityNodeInfo patternNode(AccessibilityNodeInfo n,int depth){
+  if(n==null||depth>35)return null;
+  if(n.isVisibleToUser()&&String.valueOf(n.getClassName()).endsWith("LockPatternView"))return n;
+  for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo found=patternNode(n.getChild(i),depth+1);if(found!=null)return found;}
+  return null;
+ }
+ AccessibilityNodeInfo patternView(){
+  AccessibilityNodeInfo view=byId("lockPatternView");
+  if(view==null)view=byId("lock_pattern_view");
+  if(view==null)view=byId("keyguard_pattern_view");
+  if(view==null)view=byId("colorLockPatternView");
+  if(view==null&&front(getRootInActiveWindow()))view=patternNode(getRootInActiveWindow(),0);
+  if(view==null)view=find(".*(?:绘制图案|解锁图案|绘制解锁图形|Draw pattern|图案区域|Pattern area).*");
+  return view;
+ }
+ void checkCredentialPage()throws Exception{
+  requireTarget();
+  check(find(SafetyRule.OTHER_CREDENTIAL)==null,"检测到 SIM 卡或其他认证页，已停止输入");
+ }
+ void drawPattern(KeyguardManager k)throws Exception{
+  SharedPreferences prefs=Timer.p(this);
+  check(!prefs.getBoolean("unlockBlocked",false),"解锁已暂停，请重新配置解锁方式");
+  check(w<h,"图案解锁请使用竖屏");
+  requireTarget();check(k.isKeyguardLocked()&&k.isDeviceLocked(),"锁屏状态已变化");
+  checkCredentialPage();
+  String value=Vault.getPattern(this);
+  float[] grid=UnlockRule.grid(prefs.getString("patternGrid",""));
+  float left,top,right,bottom;
+  check(digit('0')==null||digit('8')==null,"当前为数字键盘，停止图案输入");
+  if(grid!=null){
+   check(patternView()!=null,"未确认图案锁屏，未使用校准点");
+   left=grid[0]*w/100;top=grid[1]*h/100;right=grid[2]*w/100;bottom=grid[3]*h/100;
+  }else{
+   AccessibilityNodeInfo view=null;
+   for(int i=0;i<25&&view==null;i++){
+    view=patternView();
+    if(view==null)pause(120);
+   }
+   check(view!=null,"未识别九宫格，请先设置九宫格位置校准");
+   Rect r=box(view);
+   check(r.width()>w/4&&r.height()>h/8&&new Rect(0,0,w,h).contains(r),"九宫格位置异常，请校准");
+   left=r.left+r.width()/6f;right=r.right-r.width()/6f;
+   top=r.top+r.height()/6f;bottom=r.bottom-r.height()/6f;
+  }
+  Path path=new Path();
+  for(int i=0;i<value.length();i++){
+   int index=value.charAt(i)-'1';
+   float x=left+(right-left)*(index%3)/2f,y=top+(bottom-top)*(index/3)/2f;
+   if(i==0)path.moveTo(x,y);else path.lineTo(x,y);
+  }
+  checkpoint();checkCredentialPage();
+  check(k.isDeviceLocked(),"锁屏状态已变化");
+  check(prefs.edit().putBoolean("unlockBlocked",true).commit(),"无法保存解锁状态");
+  java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+  AtomicBoolean completed=new AtomicBoolean();
+  GestureResultCallback callback=new GestureResultCallback(){
+   public void onCompleted(GestureDescription g){completed.set(true);done.countDown();}
+   public void onCancelled(GestureDescription g){done.countDown();}
+  };
+  step("执行九宫格连线");
+  GestureDescription g=new GestureDescription.Builder()
+   .addStroke(new GestureDescription.StrokeDescription(path,0,Math.max(800,value.length()*150))).build();
+  check(dispatchGesture(g,callback,new Handler(getMainLooper())),"系统拒绝图案手势，请重新配置");
+  check(done.await(5,java.util.concurrent.TimeUnit.SECONDS)&&completed.get(),"图案手势未完成，请重新配置");
+  for(int i=0;i<35&&(k.isKeyguardLocked()||k.isDeviceLocked());i++)pause(150);
+  check(!k.isKeyguardLocked()&&!k.isDeviceLocked(),"图案解锁未成功，已暂停自动尝试，请核对图案和校准");
+  prefs.edit().remove("unlockBlocked").apply();step("已确认图案解锁成功");
+ }
+ void slideOnly(KeyguardManager k,int choice)throws Exception{
+  int style=choice==0?Timer.p(this).getInt("slideStyle",1):choice;
+  for(int attempt=0;attempt<(choice==0?2:1);attempt++){
+   if(attempt==1)style=style==2?1:2;
+   for(int i=0;i<12&&k.isKeyguardLocked()&&!front(getRootInActiveWindow());i++)pause(120);
+   if(!k.isKeyguardLocked()&&!k.isDeviceLocked())return;
+   checkpoint();
+   check(SafetyRule.canSlide(k.isKeyguardLocked(),k.isKeyguardSecure(),k.isDeviceLocked(),
+     DisplayWake.on(this),front(getRootInActiveWindow())),"未确认无密码系统锁屏，已停止滑动");
+   step(attempt==0?"滑动解锁":"仍在无密码锁屏，尝试备用上滑");
+   if(style==2)gesture(w/2,h*88/100,h*8/100,270);
+   else gesture(w/2,h*85/100,h*(style==3?46:25)/100,400);
+   // 首滑常被刚亮屏的锁屏吞掉；首滑后只等约 0.9 秒就发备用上滑，备用后仍等 2.1 秒确认。
+   for(int i=0;i<SafetyRule.swipeSettle(attempt)&&(k.isKeyguardLocked()||k.isDeviceLocked());i++)pause(150);
+   if(!k.isKeyguardLocked()&&!k.isDeviceLocked()){
+    if(choice==0)Timer.p(this).edit().putInt("slideStyle",style).apply();
+    step("已确认滑动解锁");return;
+   }
+  }
+  throw new Exception("滑动后仍在锁屏，请核对系统锁屏和上滑距离");
+ }
+ void wake(boolean unlock)throws Exception{
+  SharedPreferences prefs=Timer.p(this);
+  screen=DisplayWake.acquire(this,this::pause,this::step);
+  if(!unlock)return;
+  KeyguardManager k=getSystemService(KeyguardManager.class);
+  if(k.isKeyguardLocked()||k.isDeviceLocked()){
+   String mode=UnlockSettings.mode(this);
+   check(!prefs.getBoolean("unlockBlocked",false),"解锁已暂停，请重新配置解锁方式");
+   if("manual".equals(mode)){
+    step("请手动解锁，最多等待 30 秒");
+    for(int i=0;i<150&&(k.isKeyguardLocked()||k.isDeviceLocked());i++)pause(200);
+    check(!k.isKeyguardLocked()&&!k.isDeviceLocked(),"等待手动解锁超时");return;
+   }
+   pkg="com.android.systemui";
+   int choice=prefs.getInt("swipe",0),style=choice==0?prefs.getInt("lastSwipe",1):choice;
+   if("swipe".equals(mode)){slideOnly(k,choice);return;}
+   boolean swiped=false;
+   boolean patternReady="pattern".equals(mode)&&patternView()!=null;
+   if(k.isKeyguardLocked()&&!patternReady&&(digit('0')==null||digit('8')==null)){
+    gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);swiped=true;pause(1300);
+   }
+   if(k.isKeyguardLocked()&&k.isDeviceLocked()){
+    if("pattern".equals(mode)){drawPattern(k);return;}
+    check("pin".equals(mode),"解锁方式不可用，请重新选择");
+    if(choice==0&&swiped&&digit('0')==null&&digit('8')==null&&front(getRootInActiveWindow())){
+     style=style==2?1:2;
+     gesture(w/2,h*85/100,h*(style==2?12:25)/100,400);pause(1300);
+     if(!k.isKeyguardLocked()&&!k.isDeviceLocked())return;
+    }
+    String pin=Vault.get(this);
+    check(RunType.validPin(pin),"请重新设置本机数字密码");
+    long keyboardEnd=SystemClock.elapsedRealtime()+3500;
+    while((digit('0')==null||digit('8')==null)&&SystemClock.elapsedRealtime()<keyboardEnd)pause(120);
+    pause(600);
+    checkCredentialPage();
+    for(char d='0';d<='9';d++)check(digit(d)!=null,"未识别系统数字键盘");
+    if(swiped&&choice==0)prefs.edit().putInt("lastSwipe",style).apply();
+    step("数字键盘已就绪");
+    try{
+     for(int i=0;i<pin.length();i++){
+      if(!k.isKeyguardLocked()||!k.isDeviceLocked())break;
+      AccessibilityNodeInfo key=digit(pin.charAt(i));
+      check(key!=null&&key.isEnabled()&&key.isVisibleToUser(),"锁屏按键不可用");
+      Rect r=box(key);
+      check(r.centerX()>0&&r.centerX()<w&&r.centerY()>0&&r.centerY()<h,"数字键位置异常");
+      if(i==pin.length()-1)pause(180);
+      if(!k.isKeyguardLocked()||!k.isDeviceLocked())break;
+      check(Controls.foreground(this),"锁屏键盘已离开前台");
+      checkCredentialPage();
+      AccessibilityNodeInfo control=Controls.clickable(this,key);
+      if(control==null||!control.performAction(AccessibilityNodeInfo.ACTION_CLICK))pressPinKey(r.centerX(),r.centerY(),i+1);
+
+      if(i<pin.length()-1)pause(350);
+     }
+     if(prefs.getInt("enter",0)==1){
+      pause(450);
+      if(k.isKeyguardLocked()&&k.isDeviceLocked()){
+       checkCredentialPage();
+       AccessibilityNodeInfo enter=byId("key_enter");
+       if(enter==null)enter=byId("keyguard_enter");
+       if(enter==null)enter=find("确认|确定|Enter|Done|OK");
+       check(enter!=null,"未识别系统确认键");hit(enter);
+      }
+     }
+    }catch(Exception error){
+     checkpoint();
+     if(k.isDeviceLocked()){
+      Timer.p(this).edit().remove("pin").remove("iv").commit();
+      throw new Exception(error.getMessage()+"，已清除保存的密码，未重试");
+     }
+    }
+    pause(900);
+   }
+  }
+  for(int i=0;i<20&&(k.isKeyguardLocked()||k.isDeviceLocked());i++)pause(150);
+  if(k.isKeyguardLocked()||k.isDeviceLocked()){
+   if("pin".equals(UnlockSettings.mode(this))&&prefs.contains("pin")){
+    prefs.edit().remove("pin").remove("iv").apply();
+    throw new Exception("未确认解锁，已清除本机保存的密码以防重复尝试");
+   }
+   throw new Exception("未确认解锁，请核对系统锁屏及解锁方式");
+  }
+  step("已确认解锁");
+ }
+ String resolve(String name)throws Exception{
+  PackageManager pm=getPackageManager();
+  String known=Preflight.DELI;
+  if(!known.isEmpty()&&pm.getLaunchIntentForPackage(known)!=null)return known;
+  throw new Exception("找不到 "+name);
+ }
+
+ void launch(String name)throws Exception{
+  pkg=resolve(name);
+  Intent i=getPackageManager().getLaunchIntentForPackage(pkg);check(i!=null,"无法启动 "+name);
+  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  checkpoint();
+  long start=SystemClock.elapsedRealtime();
+  try{
+   startActivity(i);
+   step("已请求打开 "+name+"，等待前台稳定");
+   awaitForeground(name,i);
+   pageCheck(name+"前台","已识别",start);
+  }catch(Exception ex){
+   boolean timeout=ex instanceof LaunchTimeout||(name+" 未稳定进入前台").equals(ex.getMessage());
+   boolean seen=!(ex instanceof LaunchTimeout)||((LaunchTimeout)ex).seen;
+   pageCheck(name+"前台",timeout?"超时":"中断",start);
+   if(timeout)throw new Exception(BackgroundGuide.timeout(Build.MANUFACTURER,Build.BRAND,seen),ex);
+   throw ex;
+  }
+ }
+ void checkPermissionWindow()throws Exception{
+  AccessibilityNodeInfo root=getRootInActiveWindow();
+  if(root!=null&&SafetyRule.permissionWindow(String.valueOf(root.getPackageName())))
+   throw new Exception("更新或权限弹窗，请手动处理后重试");
+ }
+ void guardPage()throws Exception{
+  checkPermissionWindow();
+  requireTarget();
+  if(find(SafetyRule.LOGIN)!=null){
+   Timer.p(this).edit().remove("loginChecked").apply();
+   throw new Exception("登录失效，请重新登录得力e+并核验");
+  }
+  check(find(SafetyRule.DIALOG)==null,"更新或权限弹窗，请手动处理后重试");
+ }
+ AccessibilityNodeInfo awaitPage()throws Exception{
+  long start=SystemClock.elapsedRealtime(),end=start+SafetyRule.PAGE_WAIT;
+  int attempts=0;
+  while(true){
+   guardPage();
+   AccessibilityNodeInfo node=find("我的位置|重新定位|已在打卡范围内|"+ok);
+   if(node!=null){
+    pause(350);guardPage();
+    node=find("我的位置|重新定位|已在打卡范围内|"+ok);
+    if(node!=null){
+     Timer.p(this).edit().putLong("loginChecked",System.currentTimeMillis()).apply();
+     pageCheck("启动页","已识别",start);
+     return node;
+    }
+   }
+   boolean startup=find(SafetyRule.LAUNCH)!=null;
+   boolean workbench=find(SafetyRule.WORKBENCH)!=null;
+   long wait=SafetyRule.waitMs(startup,workbench);
+   if(wait>SafetyRule.PAGE_WAIT)end=start+wait;
+   if(SystemClock.elapsedRealtime()>=end){
+    pageCheck("启动页","超时",start);
+    check(SafetyRule.retry(startup,attempts),"未知或超时页面，已安全停止");
+    attempts++;step("启动页长时间无进展，重新打开一次");
+    launch("得力e+");start=SystemClock.elapsedRealtime();end=start+SafetyRule.PAGE_WAIT;
+   }
+   pause(300);
+  }
+ }
+ void prepare()throws Exception{launch("得力e+");location();}
+ AccessibilityNodeInfo pointNode(String key){
+  switch(key){
+   case "relocate":return Controls.find(this,"重新定位","tv_map_check_in");
+   default:return null;
+  }
+ }
+ AccessibilityNodeInfo observe(String key)throws Exception{
+  requireTarget();
+  String lastPoint=null;
+  for(int i=0;i<7;i++){
+   if(i>0){pause(300);requireTarget();}
+   AccessibilityNodeInfo n=pointNode(key);
+   String point=ControlSettings.sample(this,key,n);
+   if(point!=null&&point.equals(lastPoint)){
+    if("relocate".equals(key)&&!"重新定位".equals(label(n)))return null;
+    learned.put(key,point);
+    return n;
+   }
+   lastPoint=point;
+  }
+  return null;
+ }
+ void calibrateControls()throws Exception{
+  check(w<h&&DisplayWake.on(this)&&!getSystemService(KeyguardManager.class).isKeyguardLocked(),"请在解锁后竖屏校准");
+  markStage("得力e+定位确认");
+  try{
+   launch("得力e+");awaitPage();
+   if(find("重新定位")!=null&&observe("relocate")!=null)confirmPoint("relocate");
+   else step("未显示可识别的重新定位控件，保留原设置");
+  }catch(Exception ex){
+   checkpoint();
+   if(active!=this||ex instanceof Changed||ex instanceof InterruptedException)throw ex;
+   step("得力e+未完成 · "+ex.getMessage());
+  }
+  step("本次已识别 "+calibrated+" / 1 项");
+  check(calibrated>0,"没有新点位，请从得力e+定位页开始或切换增强模式");
+ }
+ String ok="(?:上班|下班)?打卡成功[！!。]?",action="(?:上班|下班)?打卡(?:\\s*[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?";
+ static final String RANGE_BAD=SafetyRule.OUTSIDE+"|"+SafetyRule.LOCATING;
+ void location()throws Exception{
+  AccessibilityNodeInfo item=awaitPage();
+  if(label(item).matches(ok))throw new Exception("已有打卡成功页，请核对记录");
+  if(label(item).equals("重新定位")){
+   guardPage();
+   AccessibilityNodeInfo relocate=find("重新定位");
+   check(relocate!=null&&"重新定位".equals(label(relocate)),"重新定位控件已变化");
+   step("点击重新定位");hitAction("relocate",relocate,"重新定位");
+  }
+  boolean workbench=find("我的位置")==null&&find("已在打卡范围内")!=null;
+  if(workbench){
+   step("工作台 · 已在打卡页面");
+  }else{
+   need("我的位置",8500,"我的位置");step("已进入定位页");
+  }
+  String expected=workbench?action+"|"+ControlRule.SHIFT:action;
+  need(ok+"|"+expected,9000,"打卡控件");if(find("重新定位")==null)confirmPoint("relocate");step("已识别定位页控件");
+  if(find("重新定位")!=null&&find(ok)==null&&find(expected)==null)throw new Exception("定位尚未完成，未出现打卡按钮");
+ }
+ String resultTime(){
+  AccessibilityNodeInfo status=Controls.find(this,null,"tv_status","tv_check_in_status");
+  AccessibilityNodeInfo time=Controls.find(this,null,"tv_time","tv_check_in_time");
+  if(status==null||time==null||!label(status).matches(ok)||!label(time).matches("[0-9]{1,2}:[0-9]{2}:[0-9]{2}"))return null;
+  return label(time);
+ }
+ String buttonIssue;
+ AccessibilityNodeInfo punchButton(){
+  return punchButton(find("我的位置")==null&&find("已在打卡范围内")!=null);
+ }
+ AccessibilityNodeInfo punchButton(boolean workbench){
+  buttonIssue="未找到打卡控件";
+  if(workbench){
+   AccessibilityNodeInfo dashboard=byId(ControlRule.CIRCLE);
+   if(dashboard!=null){
+    if(Controls.pairedCircle(this,dashboard,byId(ControlRule.SHIFT_LABEL)))return dashboard;
+    buttonIssue=!dashboard.isEnabled()?"打卡控件未启用":!dashboard.isClickable()?"打卡控件不可点击":"打卡控件无法确认";
+    return null;
+   }
+   // Other layouts may expose the label itself or its parent as the button.
+   AccessibilityNodeInfo shift=find(ControlRule.SHIFT);
+   if(shift!=null&&ControlRule.shift(shift.getText(),shift.getContentDescription())){
+    if(!shift.isEnabled()){buttonIssue="打卡控件未启用";return null;}
+    if(Controls.clickable(this,shift)!=null)return shift;
+    buttonIssue="打卡控件不可点击";
+   }
+   AccessibilityNodeInfo circle=Controls.find(this,null,"iv_map_check_in_out");
+   if(circle!=null){
+    if(!circle.isEnabled()){buttonIssue="打卡控件未启用";return null;}
+    if(Controls.clickable(this,circle)!=null)return circle;
+    buttonIssue="打卡控件不可点击";
+   }
+   if(shift!=null)return null;
+  }
+  AccessibilityNodeInfo button=Controls.find(this,action,"btn_check_in","btn_punch","check_in_button");
+  if(button==null)return null;
+  if(!button.isEnabled()){buttonIssue="打卡控件未启用";return null;}
+  boolean exactId=ControlRule.id("btn_check_in",button.getViewIdResourceName())||
+   ControlRule.id("btn_punch",button.getViewIdResourceName())||ControlRule.id("check_in_button",button.getViewIdResourceName());
+  AccessibilityNodeInfo click=Controls.clickable(this,button);
+  if(click==null){buttonIssue="打卡控件不可点击";return null;}
+  if(exactId)return button;
+  buttonIssue="打卡控件无法确认";
+  if(!label(button).matches(action))return null;
+  if(label(button).equals("打卡")&&!String.valueOf(click.getClassName()).endsWith("Button"))return null;
+  return button;
+ }
+ void readyLocation()throws Exception{
+  long start=SystemClock.elapsedRealtime();
+  lastBlock="";
+  try{verifyLocation();pageCheck("定位就绪","已识别",start);}
+  catch(Exception ex){
+   if(!lastBlock.isEmpty())step("最近一次检查 · "+lastBlock);
+   pageCheck("定位就绪","定位或打卡页面未稳定就绪，已停止后续操作".equals(ex.getMessage())?"超时":"中断",start);throw ex;
+  }
+ }
+ String lastBlock="";
+ boolean pageReady(){
+  boolean map=find("我的位置")!=null,inRange=find("已在打卡范围内")!=null;
+  boolean button=punchButton(!map&&inRange)!=null;
+  boolean blocked=find("重新定位|"+RANGE_BAD)!=null;
+  boolean success=find(ok)!=null||resultTime()!=null;
+  lastBlock=success?"已出现成功页面":blocked?"页面仍需重新定位":!map&&!inRange?"位置标志未出现":
+   !button?buttonIssue:"已就绪，等待连续确认";
+  return SafetyRule.ready(map,inRange,button,blocked,success);
+ }
+ void verifyLocation()throws Exception{
+  int stable=0;
+  SafetyRule.RangeWait range=new SafetyRule.RangeWait(SystemClock.elapsedRealtime());
+  while(stable<3&&!range.expired(SystemClock.elapsedRealtime())){
+   guardPage();
+   check(find(ok)==null&&resultTime()==null,"已有成功页面，请核对记录，本次不提交");
+   boolean outside=find(SafetyRule.OUTSIDE)!=null;
+   boolean locating=find(SafetyRule.LOCATING)!=null;
+   if(locating||outside)lastBlock=locating?"仍在获取位置":"超出打卡范围";
+   check(!range.outside(SystemClock.elapsedRealtime(),outside,locating),"超出打卡范围，已停止，未提交");
+   boolean ready=!outside&&!locating&&pageReady();
+   if(range.expired(SystemClock.elapsedRealtime()))break;
+   stable=ready?stable+1:0;
+   if(stable<3)pause(300);
+  }
+  check(stable==3,"定位或打卡页面未稳定就绪，已停止后续操作");
+  step("已确认定位页面与打卡控件持续就绪");
+ }
+ void unlockedStable()throws Exception{
+  KeyguardManager k=getSystemService(KeyguardManager.class);int stable=0;
+  for(int i=0;i<30&&stable<3;i++){
+   boolean ready=getSystemService(PowerManager.class).isInteractive()&&!k.isDeviceLocked()&&!k.isKeyguardLocked();
+   stable=ready?stable+1:0;pause(200);
+  }
+  check(stable==3,"解锁状态不稳定，已停止后续操作");
+ }
+ void punch()throws Exception{
+  check(find(ok)==null&&resultTime()==null,"已有成功页面，未发起新提交");
+  check(find("我的位置")!=null||find("已在打卡范围内")!=null,"定位页面不可用");
+  pause(900);guardPage();
+  check((find("我的位置")!=null||find("已在打卡范围内")!=null)&&find(ok)==null,"页面已变化，未提交");
+  check(find(RANGE_BAD+"|重新定位")==null,"定位未就绪，未提交");
+  AccessibilityNodeInfo b=punchButton();
+  check(b!=null,"没有识别到打卡按钮，未提交");
+
+  check(b.isEnabled(),"打卡按钮不可用");
+  AccessibilityNodeInfo target=Controls.clickable(this,b);
+  check(target!=null&&target.isEnabled()&&target.isClickable()&&target.isVisibleToUser(),"没有找到可用的打卡控件");
+  guardPage();check(pageReady(),"页面已变化，未提交");
+  check(Controls.foreground(this)&&target.refresh(),"页面变化，未提交");
+  if(ControlRule.id(ControlRule.CIRCLE,b.getViewIdResourceName())){
+   check(target.equals(b)&&find("我的位置")==null&&find("已在打卡范围内")!=null
+    &&Controls.pairedCircle(this,target,byId(ControlRule.SHIFT_LABEL)),"工作台按钮已变化，未提交");
+  }
+  step("请求点击打卡控件");
+  checkpoint();
+  if(ticket!=null)Retry.mark(this,ticket,"sent");
+  checkpoint();
+  if(monitor!=null)monitor.submitted=true;
+  requireTarget();
+  if(active!=this)throw disconnected();
+  check(target.performAction(AccessibilityNodeInfo.ACTION_CLICK),"系统未接受点击请求，未重试");
+  step("系统已接受请求，等待得力e+结果页");
+  long until=SystemClock.elapsedRealtime()+20000;
+  while(SystemClock.elapsedRealtime()<until){
+   guardPage();String stamp=resultTime();
+   if(stamp!=null){if(ticket!=null)Retry.confirm(this,ticket);step("得力e+ 显示打卡成功 · "+stamp);pause(3000);return;}
+   AccessibilityNodeInfo err=find("(?:上班|下班)?打卡失败.*|"+RANGE_BAD);
+   if(err!=null)throw new Exception("页面提示打卡失败或位置不符");
+   pause(200);
+  }
+  throw new Exception("未看到成功页及打卡时间，请核对考勤记录，未重试");
+ }
+ boolean recoveryUsed;
+ volatile boolean mockStarted;
+ void deli(int mode)throws Exception{
+  stage("得力e+定位确认");
+  try{
+   prepare();readyLocation();
+   if(mode==0){stage("提交与结果确认");punch();}
+   else step("连贯试运行通过，停在提交前");
+  }catch(Exception failure){
+   if(active==this&&!String.valueOf(failure.getMessage()).contains("服务已断开"))throw failure;
+   checkpoint();
+   Diagnosis.Resume kind=Diagnosis.resume(stage.equals("得力e+定位确认"),monitor!=null&&monitor.submitted,
+     monitor==null||monitor.cancelled,recoveryUsed,Access.selected(this));
+   if(kind==Diagnosis.Resume.STOP){Report.event(this,11);throw disconnected();}
+   recoveryUsed=true;
+   step("服务已断开 · "+lifecycle);
+   try{recoverDeli(kind,mode);}catch(Exception ex){Report.event(this,11);throw ex;}
+  }
+ }
+ void recoverDeli(Diagnosis.Resume kind,int mode)throws Exception{
+  step("等待恢复 · 只核对当前得力e+页面");Report.event(this,6);
+  long until=SystemClock.elapsedRealtime()+8000;
+  while(active==null&&SystemClock.elapsedRealtime()<until){
+   checkpoint();Thread.sleep(150);
+  }
+  checkpoint();
+  Flow f=active;
+  if(f==null){Report.event(this,9);throw new Exception("恢复超时 · "+Access.status(this));}
+  check(Access.selected(this)&&!f.retired,"无障碍不可用，停止恢复");
+  String target=resolve("得力e+");
+  check(target.equals(pkg),"未处于得力e+检查阶段，停止恢复");
+  step(f==this?"恢复原服务":"切换新服务");Report.event(this,f==this?7:8);
+  // A single worker owns busy. Never reuse nodes, gestures or a previous app launch.
+  String oldPkg=f.pkg;
+  f.pkg=target;
+  try{
+   long end=SystemClock.elapsedRealtime()+10000;
+   int hits=0;
+   String lastStamp=null;
+   while(SystemClock.elapsedRealtime()<end){
+    checkpoint();
+    if(active!=f||f.retired)throw disconnected();
+    check(DisplayWake.on(f)&&!f.getSystemService(KeyguardManager.class).isKeyguardLocked()
+      &&!f.getSystemService(KeyguardManager.class).isDeviceLocked(),"屏幕重新锁定，停止恢复");
+    if(!Controls.foreground(f)){
+     if(hits>0||f.getRootInActiveWindow()!=null)throw new Changed();
+     Thread.sleep(250);continue;
+    }
+    f.guardPage();
+    if(kind==Diagnosis.Resume.RECEIPT){
+     String stamp=f.resultTime();
+     hits=stamp==null?0:stamp.equals(lastStamp)?hits+1:1;lastStamp=stamp;
+    }else{
+     check(f.find(ok)==null&&f.resultTime()==null,"已有成功页面，停止恢复");
+     boolean ready=f.pageReady();
+     hits=ready?hits+1:0;
+    }
+    if(hits>=3){
+     checkpoint();
+     if(active!=f||!Controls.foreground(f)||!Access.selected(this))throw new Changed();
+     step("恢复核对通过 · "+(kind==Diagnosis.Resume.RECEIPT?"仅确认结果":"页面已稳定"));
+     Report.event(this,10);
+     if(kind==Diagnosis.Resume.RECEIPT){
+      if(ticket!=null&&!ticket.confirmed)Retry.confirm(this,ticket);
+     }else if(mode==0){
+      check(f==this,"新服务已确认页面，原任务未提交，请核对记录");
+      stage("提交与结果确认");punch();
+     }else step("连贯试运行通过，停在提交前");
+     return;
+    }
+    Thread.sleep(300);
+   }
+   Report.event(this,9);throw new Exception("恢复超时 · 页面未稳定，未重复操作");
+  }finally{f.pkg=oldPkg;}
+ }
+ void runTask(int mode,String title){runTask(mode,title,null);}
+ void runTask(int mode,String title,Retry.Ticket cycle){
+  if(!busy.compareAndSet(false,true)){
+   if(cycle!=null)Retry.finish(this,cycle,false,false,"已有任务执行中");
+   else Timer.log(this,title+" · 已跳过","已有任务执行中",false);
+   return;
+  }
+  markStage(mode==8?"进度测试":"准备");recoveryUsed=false;mockStarted=false;ticket=cycle;
+  learned.clear();calibrated=0;
+  runningMonitor=monitor=(mode==0||mode==6||mode==8||mode==9||mode==Observation.MODE)?new Monitor(this):null;
+  new Thread(()->{
+   trace=new StringBuilder();last=SystemClock.elapsedRealtime();boolean success=false;
+   String fp=SetupCheck.fingerprint(this);
+   boolean initiallyLocked=getSystemService(KeyguardManager.class).isDeviceLocked();
+   boolean genuine=mode==1?!getSystemService(PowerManager.class).isInteractive():
+    mode!=2||getSystemService(KeyguardManager.class).isKeyguardLocked()||getSystemService(KeyguardManager.class).isDeviceLocked();
+   try{
+    Point size=new Point();getSystemService(WindowManager.class).getDefaultDisplay().getRealSize(size);w=size.x;h=size.y;
+    checkpoint();
+    step("开始 "+title+"  "+w+"×"+h);
+    step("起始锁屏状态 · "+(initiallyLocked?"已锁定":"未进入密码锁定"));
+    check(Timer.p(this).getBoolean("privacy1",false),"请先阅读隐私说明");
+    if(mode==Observation.MODE){
+     check(cycle==null,"仅测试定位只能手动启动");
+     Observation.run(this);
+    }else if(mode==10){
+     check(!getSystemService(KeyguardManager.class).isKeyguardLocked(),"请手动解锁后核验");
+     Timer.p(this).edit().remove("loginChecked").apply();
+     launch("得力e+");awaitPage();step("已识别得力e+登录后页面");
+    }
+    else if(mode==9){calibrateControls();}
+    else if(mode==8){step("模拟运行 · 不操作其他应用");pause(10000);}
+    else if(mode==5)check(performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN),"无法锁屏");
+    else{
+     if(mode==0||mode==6){
+      String issues=Preflight.issues(this);if(cycle!=null&&!issues.isEmpty())cycle.alert=issues;check(issues.isEmpty(),issues);
+     }
+     if(mode==2||mode==4){String issue=Preflight.mismatch(this);check(issue.isEmpty(),issue);}
+     stage("亮屏与解锁");wake(mode!=1);
+     if(mode!=1){unlockedStable();if(initiallyLocked&&!"manual".equals(UnlockSettings.mode(this)))SetupCheck.record(this,"unlock",true,fp);}
+     if(mode==4)launch("得力e+");
+     if(cycle!=null&&!RunType.supported(cycle.kind,cycle.target))throw new Exception("未知任务类型，停止执行");
+     if(mode==0||mode==6){
+      check(w<h,"请使用竖屏");
+      if(cycle!=null&&cycle.verify){
+       pkg=resolve("得力e+");
+       step("仅核对成功页面，不重复提交");
+       String stamp=resultTime();
+       check(stamp!=null,"未看到成功时间，继续等待核对");
+       Retry.confirm(this,cycle);step("已核对打卡成功 · "+stamp);
+      }else{
+        stage("内置模拟定位");
+        MockLocation.start(this);
+        mockStarted=true;
+        step("已启动内置模拟定位");
+       deli(mode);
+      }
+     }
+    }
+    success=true;step("流程完成");
+   }catch(Exception e){
+    String reason=String.valueOf(e.getMessage());
+    if(cycle!=null){
+     if(active!=this||reason.contains("服务已断开"))cycle.alert=active!=null&&active!=this?"无障碍已重新连接，原任务停止":Access.message(this);
+     else if(reason.contains("未稳定进入前台"))cycle.alert=reason;
+     else if(reason.contains("登录"))cycle.alert="请登录得力e+后重新核验";
+     else if(reason.matches(".*(密码|解锁|锁屏|数字键盘|按键不可用).*"))cycle.alert="解锁异常，请核对锁屏和密码设置";
+     else if(reason.contains("模拟位置信息应用")||reason.contains("目标位置")||reason.contains("系统定位服务"))cycle.alert="内置定位未就绪，请检查设置";
+     else if(monitor!=null&&monitor.submitted)cycle.alert="已请求提交，结果未确认，请查看记录";
+     else if(e instanceof Changed)cycle.alert="前台应用变化，本次操作已暂停";
+    }
+    step("中止阶段 · "+stage+"\n原因 · "+reason);
+   }
+   finally{
+    if(mockStarted){
+     try{MockLocation.stop();step(MockLocation.pending(this)?"停止内置模拟定位失败，请恢复模拟权限后清理":"已停止内置模拟定位");}
+     catch(Exception ex){try{MockLocation.stop();}catch(Exception ignored){}step("停止内置模拟定位失败");}
+     if(mode==Observation.MODE&&MockLocation.pending(this))success=false;
+     mockStarted=false;
+    }
+    Monitor m=monitor;
+    boolean cancelled=m!=null&&m.cancelled;
+    if(m!=null)m.close();
+    if(cancelled){success=false;step(m.submitted?"手动停止 · 请求可能已提交，请核对记录":"手动停止");}
+    String test=mode==1?"wake":mode==2?"unlock":mode==6?"chain":null;
+    if(test!=null){
+     if(mode==2&&"manual".equals(UnlockSettings.mode(this)))genuine=false;
+     SetupCheck.record(this,test,success&&!cancelled&&genuine,fp);
+     if(success&&!genuine)step("未验证自动操作，请选择自动解锁方式并熄屏后重新测试");
+    }
+    if(mode==0&&!success)trace.append("（已跳过结束动作）");
+    if(mode==0&&success&&active==this&&(cycle==null||RunType.ORIGINAL.equals(cycle.kind))){
+     int end=Timer.p(this).getInt("end",0);
+     if(end!=0&&!performGlobalAction(end==1?GLOBAL_ACTION_HOME:GLOBAL_ACTION_LOCK_SCREEN))step("结束操作未成功");
+    }
+    if(screen!=null&&screen.isHeld())screen.release();
+    screen=null;
+    String detail=trace.toString();
+    Timer.p(this).edit().remove("unfinishedStage").apply();
+    runningMonitor=null;monitor=null;ticket=null;
+    busy.set(false);
+    if(cycle!=null){Retry.finish(this,cycle,success,cancelled,detail);return;}
+    Timer.log(this,title+(cancelled?" · 已停止":success?" · 完成":" · 失败"),detail,success);
+    if((mode==9||mode==10)&&!cancelled&&active==this&&Controls.foreground(this)&&DisplayWake.on(this)
+       &&!getSystemService(KeyguardManager.class).isKeyguardLocked()){
+     try{startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+       .putExtra("logs",true));}catch(RuntimeException ignored){}
+    }
+    Bell.outcome(this,mode,success,cancelled,title);
+   }
+  }).start();
+ }
+}

@@ -1,0 +1,79 @@
+package com.autocheck.app;
+import android.app.*;
+import android.content.Context;
+import android.net.*;
+import android.os.PowerManager;
+import java.net.URL;
+import java.net.HttpURLConnection;
+import java.util.ArrayList;
+final class Preflight {
+ static final String DELI="com.delicloud.app.smartoffice";
+ static String lock(Context c){
+  KeyguardManager k=c.getSystemService(KeyguardManager.class);
+  if(k.isDeviceSecure())return "安全锁 · 输入前核对键盘或图案";
+  if(k.isKeyguardLocked())return "滑动锁屏";
+  return "未锁定 · 无锁屏或滑动待实测";
+ }
+ static String mismatch(Context c){
+  KeyguardManager k=c.getSystemService(KeyguardManager.class);
+  return SafetyRule.conflict(k.isDeviceSecure(),UnlockSettings.mode(c));
+ }
+ enum Fix { PRIVACY, ACCESS, MOCK, TARGET, LOCATION, FINE, NOTICE, EXACT, BACKGROUND, BATTERY, UNLOCK, CHECK, NETWORK }
+ static final class Problems {
+  final ArrayList<String> messages=new ArrayList<>();
+  Fix first;
+  void add(Fix fix,String message){if(first==null)first=fix;messages.add(message);}
+ }
+ static String issues(Context c){return String.join("\n",check(c).messages);}
+ static Problems check(Context c){
+  Problems a=new Problems();
+  if(!Timer.p(c).getBoolean("privacy1",false))a.add(Fix.PRIVACY,"请先阅读隐私说明");
+  String access=Access.issue(c);if(!access.isEmpty())a.add(Fix.ACCESS,access);
+  if(MockLocation.pending(c)&&!MockLocation.running())a.add(Fix.MOCK,"上次定位未清理，请恢复模拟权限后重新打开本应用");
+  if(!MockLocation.hasTarget(c))a.add(Fix.TARGET,"请先保存目标位置");
+  if(!MockLocation.mockAppAllowed(c))a.add(Fix.MOCK,"请将 AutoCheckIn 设为模拟位置信息应用");
+  if(!MockLocation.locationEnabled(c))a.add(Fix.LOCATION,"请开启系统定位服务");
+  if(!MockLocation.locationPermission(c))a.add(Fix.FINE,"请在应用权限中允许精确位置");
+  NotificationManager n=c.getSystemService(NotificationManager.class);
+  NotificationChannel ch=n.getNotificationChannel("result");
+  if(!n.areNotificationsEnabled()||ch==null||ch.getImportance()==0)a.add(Fix.NOTICE,"请开启执行结果通知");
+  if(!Timer.exact(c))a.add(Fix.EXACT,"请允许精确闹钟");
+  if(c.getSystemService(ActivityManager.class).isBackgroundRestricted())a.add(Fix.BACKGROUND,"请解除后台限制");
+  if(!c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(c.getPackageName()))a.add(Fix.BATTERY,"请设置电池优化豁免");
+  if(Timer.p(c).getBoolean("unlockBlocked",false))a.add(Fix.UNLOCK,"解锁已暂停，请重新配置");
+  String mismatch=mismatch(c);
+  if(!mismatch.isEmpty())a.add(Fix.UNLOCK,mismatch);
+  String mode=UnlockSettings.mode(c);
+  if(("pin".equals(mode)||"pattern".equals(mode))&&!Timer.p(c).contains(mode))a.add(Fix.UNLOCK,"请重新保存解锁信息");
+  if(c.getPackageManager().getLaunchIntentForPackage(DELI)==null)a.add(Fix.CHECK,"未安装得力e+");
+  else if(!SafetyRule.fresh(System.currentTimeMillis(),Timer.p(c).getLong("loginChecked",0)))a.add(Fix.CHECK,"请在设置 → 测试与校准 → 兼容性检查核验得力e+登录");
+  ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
+  NetworkCapabilities net=cm.getNetworkCapabilities(cm.getActiveNetwork());
+  if(net==null||!net.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))a.add(Fix.NETWORK,"系统尚未确认网络可用");
+  return a;
+ }
+ static String summary(Context c){
+  String problems=issues(c);
+  return (problems.isEmpty()?"本机可检测条件已就绪":problems)+"\n"+lock(c)+"\n登录核验有效期 24 小时，运行时再次检查页面。\n地图网络 · "+
+   (Timer.p(c).contains("tiles")?"上次底图"+(Timer.p(c).getBoolean("tiles",false)?"可用":"失败")+"，搜索"+(Timer.p(c).getBoolean("search",false)?"可用":"失败"):"未检测")+"。可使用手填或已存目标。";
+ }
+ static boolean request(String address){
+  HttpURLConnection h=null;
+  try{
+   h=(HttpURLConnection)new URL(address).openConnection();
+   h.setRequestProperty("User-Agent","AutoCheckIn/"+AppVersion.NAME+" Android");
+   h.setConnectTimeout(4000);h.setReadTimeout(4000);h.setInstanceFollowRedirects(false);
+   if(h.getResponseCode()!=200)return false;
+   try(java.io.InputStream in=h.getInputStream()){return in.read()!=-1;}
+  }catch(Exception e){return false;}finally{if(h!=null)h.disconnect();}
+ }
+ static void probe(Main m){
+  m.toast("正在检查地图与搜索服务");
+  new Thread(()->{
+   boolean tiles=request("https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=0&y=0&z=1");
+   boolean search=request("https://photon.komoot.io/api/?q=Berlin&limit=1");
+   Timer.p(m).edit().putBoolean("tiles",tiles).putBoolean("search",search).apply();
+   m.runOnUiThread(()->{if(!m.isFinishing()&&!m.isDestroyed())Info.compatibility(m);});
+  },"MapProbe").start();
+ }
+}
