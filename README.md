@@ -4,13 +4,15 @@
 
 Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置执行计划，通过无障碍服务观察页面并执行操作。支持亮屏、锁屏试运行和本地运行记录。
 
-**1.0.0** · Android 9 及以上 · 原生 Java · 简体中文
+**1.0.1** · Android 9 及以上 · 原生 Java · 简体中文
+
+**[下载 AutoCheckIn.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.0.1/AutoCheckIn.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.0.1)
 
 [使用文档](assets/manual.md) · [隐私与风险](SECURITY.md) · [开发指南](AGENTS.md) · [更新记录](CHANGELOG.md)
 
 ## 当前版本
 
-首版源码标签为 `v1.0.0`。本地 17 组规则测试通过，已在一台手机上完成同签名覆盖升级。升级前任务列表为空。长时后台、重启恢复和实际考勤结果仍待验证。详见 [测试报告](TEST-REPORT.md)。
+1.0.1 新增自愿赞助入口。17 组本地规则测试通过，安装包沿用 1.0.0 的本机调试签名。1.0.1 尚未真机安装验证，详见 [测试报告](TEST-REPORT.md)。
 
 已有安装的用户请先核对签名，避开任务执行时段再覆盖升级。升级会重新检查计划，仍在执行时段内的到期任务可能启动。请勿为解决签名冲突而卸载原应用，卸载会清空本地数据。
 
