@@ -1,6 +1,6 @@
 # AutoCheckIn 使用文档
 
-软件作者：LiYangke-Dev 和 AAAsuperman
+软件作者：LiYangke-Dev AAAsuperman
 
 ## 第一次使用
 

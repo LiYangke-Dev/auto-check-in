@@ -66,6 +66,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 作者与第三方组件
 
-由 **LiYangke-Dev** 和 **AAAsuperman** 开发。
+软件作者：**LiYangke-Dev** **AAAsuperman**
 
 地图界面使用 [Leaflet](assets/leaflet-LICENSE.txt)，底图来自高德，搜索通过 Photon 使用 OpenStreetMap 数据。项目自身尚未指定开源许可证。公开分发前需确认第三方服务条款、素材授权及发布签名。

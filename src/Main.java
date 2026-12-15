@@ -543,7 +543,7 @@ public class Main extends Activity {
   row("隐私说明与使用风险","权限、数据与第三方服务",()->Info.show(this,false));
   option("高级设置","暂未开放",this::advancedSettings);
   settingGroup=null;
-  body.addView(txt("软件作者：LiYangke-Dev 和 AAAsuperman",14,ink,true));
+  body.addView(txt("软件作者：LiYangke-Dev AAAsuperman",14,ink,true));
   body.addView(txt("AutoCheckIn  "+AppVersion.NAME+"   ·   本机运行",13,muted,false));
  }
  void openGuide(){
