@@ -542,9 +542,27 @@ public class Main extends Activity {
   option("外观主题",themes[p(this).getInt("theme",0)],this::chooseTheme);
   row("隐私说明与使用风险","权限、数据与第三方服务",()->Info.show(this,false));
   option("高级设置","暂未开放",this::advancedSettings);
+  row("支持开发者","通过爱发电请我们喝杯咖啡",this::showSupport);
   settingGroup=null;
   body.addView(txt("软件作者：LiYangke-Dev AAAsuperman",14,ink,true));
   body.addView(txt("AutoCheckIn  "+AppVersion.NAME+"   ·   本机运行",13,muted,false));
+ }
+ private static final String SUPPORT_URL="https://afdian.com/a/LiYangke-Dev";
+ void showSupport(){
+  new AlertDialog.Builder(this).setTitle("感谢你的支持")
+   .setMessage("如果 AutoCheckIn 帮到了你，欢迎请我们喝杯咖啡。赞助完全自愿，所有功能均可免费使用。\n\n将打开 LiYangke-Dev 的爱发电主页，支付由爱发电处理。")
+   .setNegativeButton("暂时不了",null)
+   .setPositiveButton("前往爱发电",(d,i)->{
+    try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(SUPPORT_URL)));}
+    catch(ActivityNotFoundException|SecurityException e){
+     TextView link=txt(SUPPORT_URL,15,ink,false);
+     link.setTextIsSelectable(true);
+     link.setPadding(dp(24),dp(16),dp(24),dp(12));
+     new AlertDialog.Builder(this).setTitle("无法打开爱发电")
+      .setMessage("请长按复制链接，在浏览器中打开。").setView(link)
+      .setPositiveButton("关闭",null).show();
+    }
+   }).show();
  }
  void openGuide(){
   setup=new DeviceSetup(this);setup.open(0);
@@ -610,6 +628,7 @@ public class Main extends Activity {
    case "外观主题":resource=R.drawable.ic_contrast;color=1;break;
    case "隐私说明与使用风险":resource=R.drawable.ic_shield;color=0;break;
    case "高级设置":resource=R.drawable.ic_gear;color=5;break;
+   case "支持开发者":resource=R.drawable.ic_heart;color=4;break;
    default:return;
   }
   int[] day={0xff2676ec,0xff7b57db,0xff16a471,0xffec8a1c,0xffe75252,0xff64758c};

@@ -1,5 +1,7 @@
 # AutoCheckIn
 
+[![爱发电 · 支持开发者](.github/afdian.svg)](https://afdian.com/a/LiYangke-Dev)
+
 Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置执行计划，通过无障碍服务观察页面并执行操作。支持亮屏、锁屏试运行和本地运行记录。
 
 **1.0.0** · Android 9 及以上 · 原生 Java · 简体中文
@@ -69,3 +71,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 软件作者：**LiYangke-Dev** **AAAsuperman**
 
 地图界面使用 [Leaflet](assets/leaflet-LICENSE.txt)，底图来自高德，搜索通过 Photon 使用 OpenStreetMap 数据。项目自身尚未指定开源许可证。公开分发前需确认第三方服务条款、素材授权及发布签名。
+
+## 支持开发者
+
+如果 AutoCheckIn 帮到了你，欢迎给项目点个 Star，或在 [爱发电](https://afdian.com/a/LiYangke-Dev) 请我们喝杯咖啡。赞助完全自愿，所有功能均可免费使用。
