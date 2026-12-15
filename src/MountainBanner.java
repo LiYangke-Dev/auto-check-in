@@ -13,24 +13,31 @@ final class MountainBanner extends Drawable {
  private final Path clip=new Path();
  private Shader wash;
  private final float radius;
+ private final GoldTrace traces;
+ private final ColorMatrixColorFilter monochrome;
  MountainBanner(Bitmap image,boolean night,float radius){
   this.image=image;this.night=night;this.radius=radius;
+  traces=new GoldTrace(night,true,radius/19f);
+  ColorMatrix matrix=new ColorMatrix();matrix.setSaturation(0);
+  monochrome=new ColorMatrixColorFilter(matrix);
  }
  @Override protected void onBoundsChange(Rect bounds){
   dst.set(bounds);clip.reset();clip.addRoundRect(dst,radius,radius,Path.Direction.CW);
   if(bounds.isEmpty())return;
+  traces.setBounds(bounds);
   int w=image.getWidth(),h=image.getHeight()/2-4,top=(night?image.getHeight()/2:0)+2;
   float scale=Math.max(dst.width()/w,dst.height()/h);
   int cropW=Math.round(dst.width()/scale),cropH=Math.round(dst.height()/scale);
   int x=Math.round((w-cropW)*0.72f),y=top+Math.round((h-cropH)*0.16f);
   src.set(x,y,x+cropW,y+cropH);
   wash=new LinearGradient(dst.left,0,dst.right,0,
-    night?new int[]{0xa6081735,0x74091c39,0x00091c39}:new int[]{0xe3f3faff,0xc4e7f5ff,0x00e7f5ff},
-    new float[]{0,.34f,.75f},Shader.TileMode.CLAMP);
+    night?new int[]{0xf5000000,0xdf000000,0x63000000}:new int[]{0xfffff3d5,0xedfae7bc,0x69efc56f},
+    new float[]{0,.48f,.94f},Shader.TileMode.CLAMP);
  }
  @Override public void draw(Canvas c){
-  c.save();c.clipPath(clip);brush.setShader(null);c.drawBitmap(image,src,dst,brush);
-  brush.setShader(wash);c.drawRect(dst,brush);c.restore();
+  c.save();c.clipPath(clip);brush.setShader(null);brush.setColorFilter(monochrome);
+  c.drawBitmap(image,src,dst,brush);brush.setColorFilter(null);
+  brush.setShader(wash);c.drawRect(dst,brush);traces.draw(c);c.restore();
  }
  @Override public void setAlpha(int a){brush.setAlpha(a);invalidateSelf();}
  @Override public void setColorFilter(ColorFilter filter){brush.setColorFilter(filter);invalidateSelf();}

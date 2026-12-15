@@ -8,7 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 
-// Optional per-device fallback. Does not store authentication coordinates.
+// Optional button recognition history. Does not store authentication coordinates.
 final class ControlSettings {
  static final String[] keys={"relocate"};
  static final String[] titles={"得力e+重新定位"};
@@ -49,21 +49,21 @@ final class ControlSettings {
   for(int i=0;i<keys.length;i++){
    String key=keys[i],prefix="autoPoint."+key+".";
    long saved=Timer.p(c).getLong(prefix+"time",0);
-   String state=get(c,key,target(i))!=null?(saved==0?"沿用旧点位":"已识别 "+Timer.fmt(saved,"HH:mm")):
+   String state=get(c,key,target(i))!=null?(saved==0?"有历史记录":"已识别 "+Timer.fmt(saved,"HH:mm")):
      saved==0?"待识别":"环境变化，待更新";
    lines.append(titles[i]).append(" · ").append(state).append("\n");
   }
   return lines.toString();
  }
  static void show(Main m){
-  new AlertDialog.Builder(m).setTitle("自动校准界面点位")
-   .setMessage(status(m)+"\n请保持竖屏。只校准得力e+重新定位点位，不启动定位、不打卡。")
-   .setPositiveButton("开始自动校准",(d,i)->{
+  new AlertDialog.Builder(m).setTitle("重新定位按钮检测")
+   .setMessage(status(m)+"\n仅在找不到「重新定位」按钮时使用。请先打开得力e+ 定位页，保持竖屏。\n\n检测会打开得力e+，检查按钮位置是否稳定并保存识别记录。不会点击、启动模拟定位或打卡，也不会改变定位精度。")
+   .setPositiveButton("开始检测",(d,i)->{
     if(Flow.busy.get()){m.toast("请等当前任务结束");return;}
     if(Flow.active==null){m.toast("请先连接无障碍服务");return;}
-    Timer.start(m,9,"界面点位自动校准");
+    Timer.start(m,9,"重新定位按钮检测");
    })
-   .setNeutralButton("清除点位",(d,i)->new AlertDialog.Builder(m).setMessage("清除全部界面备用点位？不会删除任务或解锁设置。")
+   .setNeutralButton("清除记录",(d,i)->new AlertDialog.Builder(m).setMessage("清除「重新定位」按钮识别记录？不会删除任务或解锁设置。")
     .setNegativeButton("取消",null).setPositiveButton("清除",(a,b)->{
      if(Flow.busy.get()){m.toast("请等当前任务结束");return;}
      SharedPreferences.Editor edit=Timer.p(m).edit();

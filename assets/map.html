@@ -11,24 +11,24 @@
    所有依赖均在本地 assets 中，只有高德瓦片需要联网。
    地图页内部坐标统一用 GCJ-02（高德瓦片坐标系）；Java 端负责 WGS-84 与 GCJ-02 的换算。 */
 :root {
-  --bg: #f3f5fa;
-  --card: #ffffff;
-  --ink: #15223b;
-  --muted: #596882;
-  --blue: #215edc;
-  --pale: #e6eeff;
-  --line: #dfe5ef;
+  --bg: #f4eddf;
+  --card: #fffbf1;
+  --ink: #332c24;
+  --muted: #655b4e;
+  --blue: #83560f;
+  --pale: #f7e8c8;
+  --line: #dfcca6;
   --attr-bg: rgba(255, 255, 255, 0.86);
   --shadow: 0 6px 18px rgba(16, 32, 64, 0.18);
 }
 html[data-theme="dark"] {
-  --bg: #11141a;
-  --card: #20252e;
-  --ink: #f1f5ff;
-  --muted: #a8b4c9;
-  --blue: #91baff;
-  --pale: #253756;
-  --line: #303845;
+  --bg: #000000;
+  --card: #141518;
+  --ink: #d4d3cf;
+  --muted: #abaeb6;
+  --blue: #dfba76;
+  --pale: #302713;
+  --line: #352e22;
   --attr-bg: rgba(17, 20, 26, 0.84);
   --shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
@@ -142,7 +142,7 @@ html[data-theme="dark"] .leaflet-tile-pane {
   background: #ffffff;
 }
 html[data-theme="dark"] .ac-pin {
-  border-color: #f1f5ff;
+  border-color: #d4d3cf;
 }
 
 /* 瓦片加载失败提示：不阻塞地图操作。 */

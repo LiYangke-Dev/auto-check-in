@@ -2,7 +2,6 @@ package com.autocheck.app;
 import android.app.*;
 import android.content.Context;
 import android.net.*;
-import android.os.PowerManager;
 import java.net.URL;
 import java.net.HttpURLConnection;
 import java.util.ArrayList;
@@ -18,7 +17,7 @@ final class Preflight {
   KeyguardManager k=c.getSystemService(KeyguardManager.class);
   return SafetyRule.conflict(k.isDeviceSecure(),UnlockSettings.mode(c));
  }
- enum Fix { PRIVACY, ACCESS, MOCK, TARGET, LOCATION, FINE, NOTICE, EXACT, BACKGROUND, BATTERY, UNLOCK, CHECK, NETWORK }
+ enum Fix { PRIVACY, ACCESS, MOCK, TARGET, LOCATION, FINE, NOTICE, EXACT, BACKGROUND, UNLOCK, CHECK, NETWORK }
  static final class Problems {
   final ArrayList<String> messages=new ArrayList<>();
   Fix first;
@@ -39,14 +38,13 @@ final class Preflight {
   if(!n.areNotificationsEnabled()||ch==null||ch.getImportance()==0)a.add(Fix.NOTICE,"请开启执行结果通知");
   if(!Timer.exact(c))a.add(Fix.EXACT,"请允许精确闹钟");
   if(c.getSystemService(ActivityManager.class).isBackgroundRestricted())a.add(Fix.BACKGROUND,"请解除后台限制");
-  if(!c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(c.getPackageName()))a.add(Fix.BATTERY,"请设置电池优化豁免");
   if(Timer.p(c).getBoolean("unlockBlocked",false))a.add(Fix.UNLOCK,"解锁已暂停，请重新配置");
   String mismatch=mismatch(c);
   if(!mismatch.isEmpty())a.add(Fix.UNLOCK,mismatch);
   String mode=UnlockSettings.mode(c);
   if(("pin".equals(mode)||"pattern".equals(mode))&&!Timer.p(c).contains(mode))a.add(Fix.UNLOCK,"请重新保存解锁信息");
   if(c.getPackageManager().getLaunchIntentForPackage(DELI)==null)a.add(Fix.CHECK,"未安装得力e+");
-  else if(!SafetyRule.fresh(System.currentTimeMillis(),Timer.p(c).getLong("loginChecked",0)))a.add(Fix.CHECK,"请在设置 → 测试与校准 → 兼容性检查核验得力e+登录");
+  else if(!SafetyRule.fresh(System.currentTimeMillis(),Timer.p(c).getLong("loginChecked",0)))a.add(Fix.CHECK,"请在设置 → 任务执行 → 核验登录中确认得力e+登录状态");
   ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
   NetworkCapabilities net=cm.getNetworkCapabilities(cm.getActiveNetwork());
   if(net==null||!net.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))a.add(Fix.NETWORK,"系统尚未确认网络可用");
@@ -73,7 +71,7 @@ final class Preflight {
    boolean tiles=request("https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=0&y=0&z=1");
    boolean search=request("https://photon.komoot.io/api/?q=Berlin&limit=1");
    Timer.p(m).edit().putBoolean("tiles",tiles).putBoolean("search",search).apply();
-   m.runOnUiThread(()->{if(!m.isFinishing()&&!m.isDestroyed())Info.compatibility(m);});
+   m.runOnUiThread(()->{if(!m.isFinishing()&&!m.isDestroyed())new AlertDialog.Builder(m).setTitle("地图网络").setMessage("底图 · "+(tiles?"可用":"连接失败")+"\n搜索 · "+(search?"可用":"连接失败")).setPositiveButton("关闭",null).show();});
   },"MapProbe").start();
  }
 }

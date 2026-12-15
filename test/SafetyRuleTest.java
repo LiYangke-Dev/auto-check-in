@@ -4,6 +4,8 @@ public class SafetyRuleTest {
   for(String msg:new String[]{"您登录的账号已失效，请重新登录","请先登录","登录过期","验证码登录"})assert msg.matches(SafetyRule.LOGIN);
   for(String msg:new String[]{"权限申请","立即更新","发现新版本","允许"})assert msg.matches(SafetyRule.DIALOG);
   for(String msg:new String[]{"未知页面","登录","允许","重新定位","打卡成功"})assert !msg.matches(SafetyRule.LAUNCH);
+  for(String s:new String[]{"5s 跳过","跳过 5 秒","广告 5s","5秒后自动关闭","跳过(4s)","SKIP AD","跳过广告"})assert s.matches(SafetyRule.SPLASH):s;
+  for(String s:new String[]{"5","跳过下一次","广告设置","打卡倒计时5秒","重新定位","正在获取位置"})assert !s.matches(SafetyRule.SPLASH):s;
   assert "请输入 SIM 卡 PIN 码".matches(SafetyRule.OTHER_CREDENTIAL);
   assert "Enter PUK".matches(SafetyRule.OTHER_CREDENTIAL);
   assert !"输入锁屏密码".matches(SafetyRule.OTHER_CREDENTIAL);

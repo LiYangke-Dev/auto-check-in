@@ -21,6 +21,8 @@ public class Flow extends AccessibilityService {
  volatile String lifecycle="等待连接";
  volatile boolean retired;
  public void onAccessibilityEvent(AccessibilityEvent e){
+  if(!retired&&e!=null&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+    &&android.text.TextUtils.equals(Preflight.DELI,e.getPackageName()))DeliState.windowSeen();
   if(!retired&&active==null&&getServiceInfo()!=null)connected();
  }
  static boolean enhanced(Context c){return Timer.p(c).getBoolean("extraViews",false);}
@@ -99,21 +101,37 @@ public class Flow extends AccessibilityService {
    return info==null||info.activityInfo==null?"":info.activityInfo.packageName;
   }catch(RuntimeException ex){return "";}
  }
- void awaitForeground(String name,Intent launch)throws Exception{
-  long start=SystemClock.elapsedRealtime(),deadline=start+LaunchRule.WAIT_MS;
-  boolean waited=false,targetSeen=false;
-  int stable=0,retries=0;
+ // Record only the longest interval. A slow call can also include scheduling delays.
+ static final class LaunchTiming {
+  final long start=SystemClock.elapsedRealtime();
+  long previous=start,longest;
+  String label;
+  long mark(String phase){
+   long now=SystemClock.elapsedRealtime();
+   if(now-previous>longest){longest=now-previous;label=phase;}
+   previous=now;
+   return now;
+  }
+ }
+ void awaitForeground(String name,Intent launch,LaunchTiming timing)throws Exception{
+  long start=timing.start;
+  LaunchRule.Wait window=new LaunchRule.Wait(start);
+  boolean waited=false;
+  int retries=0;
   long lastRetryElapsed=-LaunchRule.MIN_RETRY_GAP_MS*2;
   LaunchRule.Seen last=LaunchRule.Seen.NONE;
-  String home=homePackage();
-  while(SystemClock.elapsedRealtime()<deadline){
+  String home=window.expired(SystemClock.elapsedRealtime())?"":homePackage();
+  timing.mark("系统检查");
+  while(!window.expired(SystemClock.elapsedRealtime())){
    checkpoint();
+   if(window.expired(timing.mark("系统检查")))break;
    Thread.sleep(180);
+   timing.mark("轮询间隔");
    checkpoint();
+   if(window.expired(timing.mark("系统检查")))break;
    if(active!=this){
     if("得力e+定位确认".equals(stage)||waited||active!=null||!Access.enabled(this))throw disconnected();
     waited=true;
-    stable=0;
     step(name+" 前台确认期间无障碍断连，等待最多 8 秒 · "+lifecycle);
     long lost=SystemClock.elapsedRealtime();
     while(active==null&&SystemClock.elapsedRealtime()-lost<8000){
@@ -121,37 +139,48 @@ public class Flow extends AccessibilityService {
     }
     checkpoint();
     if(active!=this)throw disconnected();
-    deadline+=SystemClock.elapsedRealtime()-lost;
+    window.recovered(SystemClock.elapsedRealtime()-lost);
+    timing.previous=SystemClock.elapsedRealtime();
     step("原服务恢复，重新确认前台");
     continue;
    }
-   checkPermissionWindow();
-   boolean visible=Controls.foreground(this);
-   if(active!=this){stable=0;continue;}
-   if(visible){
-    targetSeen=true;
-   }else{
-    AccessibilityNodeInfo root=getRootInActiveWindow();
+   AccessibilityNodeInfo root=getRootInActiveWindow();
+   if(window.expired(timing.mark("活动窗口"))){
+    window.seen|=Controls.belongs(root,pkg);
+    break;
+   }
+   checkPermissionWindow(root);
+   boolean visible=Controls.foreground(this,root);
+   long sampled=timing.mark("备用窗口");
+   if(window.expired(sampled)){window.seen|=visible;break;}
+   if(active!=this){window.hits=0;continue;}
+   if(!visible){
     LaunchRule.Seen seen=LaunchRule.classify(root==null?null:ControlRule.clean(root.getPackageName()),pkg,home);
     if(seen!=LaunchRule.Seen.TARGET&&seen!=LaunchRule.Seen.NONE)last=seen;
    }
-   if(visible&&stable==0)deadline=Math.max(deadline,Math.min(start+30000,SystemClock.elapsedRealtime()+2000));
-   stable=visible?stable+1:0;
-   if(stable>=3){step("已确认 "+name+" 进入前台");return;}
+   if(window.sample(visible,sampled)){step("已确认 "+name+" 进入前台");return;}
+   if(window.seen||retries>=LaunchRule.RETRY_AT.length)continue;
    long elapsed=SystemClock.elapsedRealtime()-start;
+   if(elapsed<LaunchRule.RETRY_AT[retries])continue;
    KeyguardManager keyguard=getSystemService(KeyguardManager.class);
    boolean unlocked=getSystemService(PowerManager.class).isInteractive()&&!keyguard.isDeviceLocked()&&!keyguard.isKeyguardLocked();
-   if(LaunchRule.retry(elapsed,lastRetryElapsed,retries,targetSeen,false,unlocked)){
+   if(window.expired(timing.mark("系统检查")))break;
+   if(LaunchRule.retry(elapsed,lastRetryElapsed,retries,window.seen,false,unlocked)){
+    checkpoint();
+    if(active!=this)throw disconnected();
+    if(window.expired(timing.mark("系统检查")))break;
+    step("重新请求打开 "+name+"（第 "+(retries+1)+" 次）");
+    if(window.expired(SystemClock.elapsedRealtime()))break;
     retries++;
-    lastRetryElapsed=elapsed;
-    step("重新请求打开 "+name+"（第 "+retries+" 次）");
+    lastRetryElapsed=SystemClock.elapsedRealtime()-start;
     try{startActivity(launch);}catch(RuntimeException failed){step("重新请求打开 "+name+" 失败");}
+    timing.mark("启动重试");
    }
   }
   if(active!=this)throw disconnected();
-  if(targetSeen)step("前台观察 · "+name+" 窗口已出现但未稳定在前台");
+  if(window.seen)step("前台观察 · "+name+" 窗口已出现但未稳定在前台");
   else step("前台观察 · 未出现"+name+"窗口"+(last==LaunchRule.Seen.NONE?"，无前台窗口":"，前台为"+LaunchRule.label(last)));
-  throw new LaunchTimeout(name,targetSeen);
+  throw new LaunchTimeout(name,window.seen);
  }
  void gesture(int x,int y,int to,int duration)throws Exception{
   Path p=new Path();p.moveTo(x,y);if(to!=y)p.lineTo(x,to);
@@ -210,22 +239,14 @@ public class Flow extends AccessibilityService {
   if(point==null)return;
   requireTarget();
   if(ControlSettings.save(this,key,point)){
-   calibrated++;step("自动校准 · "+ControlSettings.titles[ControlSettings.index(key)]);
+   calibrated++;step("已识别 · "+ControlSettings.titles[ControlSettings.index(key)]);
   }
  }
- void hitAction(String key,AccessibilityNodeInfo n,String anchor)throws Exception{
-  learned.remove(key);
-  if(n!=null){
-   String point=ControlSettings.sample(this,key,n);
-   hit(n);
-   if(point!=null)learned.put(key,point);
-   return;
-  }
-  requireTarget();
-  check(find(anchor)!=null,"未确认所在页面，未使用校准点");
-  float[] point=ControlSettings.get(this,key,pkg);
-  check(point!=null,"未识别控件且没有适用的备用点位，请尝试增强模式并重新自动校准");
-  step("使用本机已校准点位");tap(Math.round(point[0]*w/100),Math.round(point[1]*h/100));
+ void hitRelocate(AccessibilityNodeInfo n)throws Exception{
+  learned.remove("relocate");
+  String point=ControlSettings.sample(this,"relocate",n);
+  hit(n);
+  if(point!=null)learned.put("relocate",point);
  }
  AccessibilityNodeInfo digit(char digit){
   return Controls.find(this,Pattern.quote(String.valueOf(digit)),"key"+digit,"key_"+digit,"digit_"+digit,"keyguard_digit_"+digit,"num_pad_key_"+digit,"number_"+digit);
@@ -271,11 +292,11 @@ public class Flow extends AccessibilityService {
   return null;
  }
  AccessibilityNodeInfo patternView(){
-  AccessibilityNodeInfo view=byId("lockPatternView");
-  if(view==null)view=byId("lock_pattern_view");
-  if(view==null)view=byId("keyguard_pattern_view");
-  if(view==null)view=byId("colorLockPatternView");
-  if(view==null&&front(getRootInActiveWindow()))view=patternNode(getRootInActiveWindow(),0);
+  AccessibilityNodeInfo view=Controls.find(this,null,"lockPatternView","lock_pattern_view","keyguard_pattern_view","colorLockPatternView");
+  if(view==null){
+   AccessibilityNodeInfo root=getRootInActiveWindow();
+   if(front(root))view=patternNode(root,0);
+  }
   if(view==null)view=find(".*(?:绘制图案|解锁图案|绘制解锁图形|Draw pattern|图案区域|Pattern area).*");
   return view;
  }
@@ -283,31 +304,52 @@ public class Flow extends AccessibilityService {
   requireTarget();
   check(find(SafetyRule.OTHER_CREDENTIAL)==null,"检测到 SIM 卡或其他认证页，已停止输入");
  }
+ boolean stablePatternLock(KeyguardManager k)throws Exception{
+  long end=SystemClock.elapsedRealtime()+1500;
+  UnlockRule.LockSamples samples=new UnlockRule.LockSamples();
+  while(SystemClock.elapsedRealtime()<end){
+   checkpoint();
+   UnlockRule.LockState state=samples.sample(k.isKeyguardLocked(),k.isDeviceLocked());
+   if(SystemClock.elapsedRealtime()>=end)break;
+   if(state!=UnlockRule.LockState.UNSTABLE)return state==UnlockRule.LockState.LOCKED;
+   pause(120);
+  }
+  step("锁屏状态未稳定");
+  throw new Exception("锁屏状态未稳定，已停止本次解锁");
+ }
+ AccessibilityNodeInfo awaitPattern(KeyguardManager k)throws Exception{
+  long start=SystemClock.elapsedRealtime();
+  while(UnlockRule.patternInTime(SystemClock.elapsedRealtime()-start)){
+   checkpoint();
+   check(k.isKeyguardLocked()&&k.isDeviceLocked(),"锁屏状态已变化");
+   AccessibilityNodeInfo view=patternView();
+   if(!UnlockRule.patternInTime(SystemClock.elapsedRealtime()-start))break;
+   if(view!=null)return view;
+   pause(120);
+  }
+  step("等待图案控件超时");
+  throw new Exception("未确认图案锁屏，未执行图案手势");
+ }
  void drawPattern(KeyguardManager k)throws Exception{
   SharedPreferences prefs=Timer.p(this);
   check(!prefs.getBoolean("unlockBlocked",false),"解锁已暂停，请重新配置解锁方式");
   check(w<h,"图案解锁请使用竖屏");
   requireTarget();check(k.isKeyguardLocked()&&k.isDeviceLocked(),"锁屏状态已变化");
   checkCredentialPage();
-  String value=Vault.getPattern(this);
   float[] grid=UnlockRule.grid(prefs.getString("patternGrid",""));
   float left,top,right,bottom;
+  AccessibilityNodeInfo view=awaitPattern(k);
+  checkCredentialPage();
   check(digit('0')==null||digit('8')==null,"当前为数字键盘，停止图案输入");
   if(grid!=null){
-   check(patternView()!=null,"未确认图案锁屏，未使用校准点");
    left=grid[0]*w/100;top=grid[1]*h/100;right=grid[2]*w/100;bottom=grid[3]*h/100;
   }else{
-   AccessibilityNodeInfo view=null;
-   for(int i=0;i<25&&view==null;i++){
-    view=patternView();
-    if(view==null)pause(120);
-   }
-   check(view!=null,"未识别九宫格，请先设置九宫格位置校准");
    Rect r=box(view);
    check(r.width()>w/4&&r.height()>h/8&&new Rect(0,0,w,h).contains(r),"九宫格位置异常，请校准");
    left=r.left+r.width()/6f;right=r.right-r.width()/6f;
    top=r.top+r.height()/6f;bottom=r.bottom-r.height()/6f;
   }
+  String value=Vault.getPattern(this);
   Path path=new Path();
   for(int i=0;i<value.length();i++){
    int index=value.charAt(i)-'1';
@@ -315,7 +357,8 @@ public class Flow extends AccessibilityService {
    if(i==0)path.moveTo(x,y);else path.lineTo(x,y);
   }
   checkpoint();checkCredentialPage();
-  check(k.isDeviceLocked(),"锁屏状态已变化");
+  check(view.refresh()&&Controls.usable(view,pkg),"图案控件已变化，已停止输入");
+  check(k.isKeyguardLocked()&&k.isDeviceLocked(),"锁屏状态已变化");
   check(prefs.edit().putBoolean("unlockBlocked",true).commit(),"无法保存解锁状态");
   java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
   AtomicBoolean completed=new AtomicBoolean();
@@ -358,8 +401,9 @@ public class Flow extends AccessibilityService {
   screen=DisplayWake.acquire(this,this::pause,this::step);
   if(!unlock)return;
   KeyguardManager k=getSystemService(KeyguardManager.class);
-  if(k.isKeyguardLocked()||k.isDeviceLocked()){
-   String mode=UnlockSettings.mode(this);
+  String mode=UnlockSettings.mode(this);
+  boolean pattern="pattern".equals(mode);
+  if(pattern?stablePatternLock(k):(k.isKeyguardLocked()||k.isDeviceLocked())){
    check(!prefs.getBoolean("unlockBlocked",false),"解锁已暂停，请重新配置解锁方式");
    if("manual".equals(mode)){
     step("请手动解锁，最多等待 30 秒");
@@ -370,12 +414,15 @@ public class Flow extends AccessibilityService {
    int choice=prefs.getInt("swipe",0),style=choice==0?prefs.getInt("lastSwipe",1):choice;
    if("swipe".equals(mode)){slideOnly(k,choice);return;}
    boolean swiped=false;
-   boolean patternReady="pattern".equals(mode)&&patternView()!=null;
+   boolean patternReady=pattern&&patternView()!=null;
    if(k.isKeyguardLocked()&&!patternReady&&(digit('0')==null||digit('8')==null)){
     gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);swiped=true;pause(1300);
    }
+   if(pattern){
+    if(stablePatternLock(k))drawPattern(k);
+    return;
+   }
    if(k.isKeyguardLocked()&&k.isDeviceLocked()){
-    if("pattern".equals(mode)){drawPattern(k);return;}
     check("pin".equals(mode),"解锁方式不可用，请重新选择");
     if(choice==0&&swiped&&digit('0')==null&&digit('8')==null&&front(getRootInActiveWindow())){
      style=style==2?1:2;
@@ -449,48 +496,68 @@ public class Flow extends AccessibilityService {
   Intent i=getPackageManager().getLaunchIntentForPackage(pkg);check(i!=null,"无法启动 "+name);
   i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
   checkpoint();
-  long start=SystemClock.elapsedRealtime();
+  LaunchTiming timing=new LaunchTiming();
+  long start=timing.start;
   try{
    startActivity(i);
+   timing.mark("启动请求");
    step("已请求打开 "+name+"，等待前台稳定");
-   awaitForeground(name,i);
+   awaitForeground(name,i,timing);
    pageCheck(name+"前台","已识别",start);
   }catch(Exception ex){
    boolean timeout=ex instanceof LaunchTimeout||(name+" 未稳定进入前台").equals(ex.getMessage());
    boolean seen=!(ex instanceof LaunchTimeout)||((LaunchTimeout)ex).seen;
    pageCheck(name+"前台",timeout?"超时":"中断",start);
+   if(timeout&&timing.label!=null)step("前台耗时 · "+timing.label+" · "+Math.min(9999999,timing.longest)+" ms");
    if(timeout)throw new Exception(BackgroundGuide.timeout(Build.MANUFACTURER,Build.BRAND,seen),ex);
    throw ex;
   }
  }
  void checkPermissionWindow()throws Exception{
-  AccessibilityNodeInfo root=getRootInActiveWindow();
+  checkPermissionWindow(getRootInActiveWindow());
+ }
+ void checkPermissionWindow(AccessibilityNodeInfo root)throws Exception{
   if(root!=null&&SafetyRule.permissionWindow(String.valueOf(root.getPackageName())))
    throw new Exception("更新或权限弹窗，请手动处理后重试");
  }
  void guardPage()throws Exception{
+  check(!splashVisible(),"页面有启动广告遮挡，已停止操作");
+ }
+ boolean splashVisible()throws Exception{
   checkPermissionWindow();
   requireTarget();
+  if(find(SafetyRule.SPLASH)!=null)return true;
   if(find(SafetyRule.LOGIN)!=null){
    Timer.p(this).edit().remove("loginChecked").apply();
    throw new Exception("登录失效，请重新登录得力e+并核验");
   }
   check(find(SafetyRule.DIALOG)==null,"更新或权限弹窗，请手动处理后重试");
+  return false;
  }
  AccessibilityNodeInfo awaitPage()throws Exception{
   long start=SystemClock.elapsedRealtime(),end=start+SafetyRule.PAGE_WAIT;
   int attempts=0;
+  boolean waitingAd=false;
   while(true){
-   guardPage();
-   AccessibilityNodeInfo node=find("我的位置|重新定位|已在打卡范围内|"+ok);
+   boolean ad=splashVisible();
+   AccessibilityNodeInfo node=ad?null:find("我的位置|重新定位|已在打卡范围内|"+ok);
    if(node!=null){
-    pause(350);guardPage();
-    node=find("我的位置|重新定位|已在打卡范围内|"+ok);
+    pause(350);
+    ad=splashVisible();
+    node=ad?null:find("我的位置|重新定位|已在打卡范围内|"+ok);
     if(node!=null){
      Timer.p(this).edit().putLong("loginChecked",System.currentTimeMillis()).apply();
      pageCheck("启动页","已识别",start);
      return node;
     }
+   }
+   if(ad){
+    if(!waitingAd){
+     step("启动广告 · 等待自动结束");
+     waitingAd=true;end=start+SafetyRule.SLOW_PAGE_WAIT;
+    }
+    check(SystemClock.elapsedRealtime()<end,"启动广告未结束，已停止操作");
+    pause(300);continue;
    }
    boolean startup=find(SafetyRule.LAUNCH)!=null;
    boolean workbench=find(SafetyRule.WORKBENCH)!=null;
@@ -499,7 +566,7 @@ public class Flow extends AccessibilityService {
    if(SystemClock.elapsedRealtime()>=end){
     pageCheck("启动页","超时",start);
     check(SafetyRule.retry(startup,attempts),"未知或超时页面，已安全停止");
-    attempts++;step("启动页长时间无进展，重新打开一次");
+    attempts++;waitingAd=false;step("启动页长时间无进展，重新打开一次");
     launch("得力e+");start=SystemClock.elapsedRealtime();end=start+SafetyRule.PAGE_WAIT;
    }
    pause(300);
@@ -529,19 +596,19 @@ public class Flow extends AccessibilityService {
   return null;
  }
  void calibrateControls()throws Exception{
-  check(w<h&&DisplayWake.on(this)&&!getSystemService(KeyguardManager.class).isKeyguardLocked(),"请在解锁后竖屏校准");
+  check(w<h&&DisplayWake.on(this)&&!getSystemService(KeyguardManager.class).isKeyguardLocked(),"请在解锁后竖屏检测");
   markStage("得力e+定位确认");
   try{
    launch("得力e+");awaitPage();
    if(find("重新定位")!=null&&observe("relocate")!=null)confirmPoint("relocate");
-   else step("未显示可识别的重新定位控件，保留原设置");
+   else step("未显示可识别的重新定位控件，保留上次检测记录");
   }catch(Exception ex){
    checkpoint();
    if(active!=this||ex instanceof Changed||ex instanceof InterruptedException)throw ex;
    step("得力e+未完成 · "+ex.getMessage());
   }
   step("本次已识别 "+calibrated+" / 1 项");
-  check(calibrated>0,"没有新点位，请从得力e+定位页开始或切换增强模式");
+  check(calibrated>0,"未确认按钮，请打开得力e+定位页后重试，或尝试增强模式");
  }
  String ok="(?:上班|下班)?打卡成功[！!。]?",action="(?:上班|下班)?打卡(?:\\s*[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?";
  static final String RANGE_BAD=SafetyRule.OUTSIDE+"|"+SafetyRule.LOCATING;
@@ -552,7 +619,7 @@ public class Flow extends AccessibilityService {
    guardPage();
    AccessibilityNodeInfo relocate=find("重新定位");
    check(relocate!=null&&"重新定位".equals(label(relocate)),"重新定位控件已变化");
-   step("点击重新定位");hitAction("relocate",relocate,"重新定位");
+   step("点击重新定位");hitRelocate(relocate);
   }
   boolean workbench=find("我的位置")==null&&find("已在打卡范围内")!=null;
   if(workbench){
@@ -777,10 +844,10 @@ public class Flow extends AccessibilityService {
   }
   markStage(mode==8?"进度测试":"准备");recoveryUsed=false;mockStarted=false;ticket=cycle;
   learned.clear();calibrated=0;
-  runningMonitor=monitor=(mode==0||mode==6||mode==8||mode==9||mode==Observation.MODE)?new Monitor(this):null;
+  runningMonitor=monitor=(mode==0||mode==6||mode==8||mode==9||mode==Observation.MODE)?new Monitor(this,mode):null;
   new Thread(()->{
-   trace=new StringBuilder();last=SystemClock.elapsedRealtime();boolean success=false;
-   String fp=SetupCheck.fingerprint(this);
+   trace=new StringBuilder();last=SystemClock.elapsedRealtime();boolean success=false,ownsLocation=true;
+   String fp=mode==Observation.MODE?"":SetupCheck.fingerprint(this);
    boolean initiallyLocked=getSystemService(KeyguardManager.class).isDeviceLocked();
    boolean genuine=mode==1?!getSystemService(PowerManager.class).isInteractive():
     mode!=2||getSystemService(KeyguardManager.class).isKeyguardLocked()||getSystemService(KeyguardManager.class).isDeviceLocked();
@@ -790,6 +857,7 @@ public class Flow extends AccessibilityService {
     step("开始 "+title+"  "+w+"×"+h);
     step("起始锁屏状态 · "+(initiallyLocked?"已锁定":"未进入密码锁定"));
     check(Timer.p(this).getBoolean("privacy1",false),"请先阅读隐私说明");
+    if(mode==0||mode==6||mode==Observation.MODE)step("启动前 · 得力e+ · "+DeliState.check(this));
     if(mode==Observation.MODE){
      check(cycle==null,"仅测试定位只能手动启动");
      Observation.run(this);
@@ -799,7 +867,10 @@ public class Flow extends AccessibilityService {
      launch("得力e+");awaitPage();step("已识别得力e+登录后页面");
     }
     else if(mode==9){calibrateControls();}
-    else if(mode==8){step("模拟运行 · 不操作其他应用");pause(10000);}
+    else if(mode==8){
+     step("模拟运行 · 不操作其他应用");
+     for(int i=0;i<10;i++){monitor.update("进度测试 · 剩余 "+(10-i)+" 秒",i*10);pause(1000);}
+    }
     else if(mode==5)check(performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN),"无法锁屏");
     else{
      if(mode==0||mode==6){
@@ -820,9 +891,9 @@ public class Flow extends AccessibilityService {
        Retry.confirm(this,cycle);step("已核对打卡成功 · "+stamp);
       }else{
         stage("内置模拟定位");
-        MockLocation.start(this);
+        ownsLocation=MockLocation.acquireTask(this);
         mockStarted=true;
-        step("已启动内置模拟定位");
+        step(ownsLocation?"已启动内置模拟定位":"使用手动开启的虚拟定位");
        deli(mode);
       }
      }
@@ -842,12 +913,12 @@ public class Flow extends AccessibilityService {
     step("中止阶段 · "+stage+"\n原因 · "+reason);
    }
    finally{
-    if(mockStarted){
+    if(mockStarted&&ownsLocation){
      try{MockLocation.stop();step(MockLocation.pending(this)?"停止内置模拟定位失败，请恢复模拟权限后清理":"已停止内置模拟定位");}
      catch(Exception ex){try{MockLocation.stop();}catch(Exception ignored){}step("停止内置模拟定位失败");}
      if(mode==Observation.MODE&&MockLocation.pending(this))success=false;
-     mockStarted=false;
     }
+    mockStarted=false;
     Monitor m=monitor;
     boolean cancelled=m!=null&&m.cancelled;
     if(m!=null)m.close();
@@ -858,19 +929,24 @@ public class Flow extends AccessibilityService {
      SetupCheck.record(this,test,success&&!cancelled&&genuine,fp);
      if(success&&!genuine)step("未验证自动操作，请选择自动解锁方式并熄屏后重新测试");
     }
-    if(mode==0&&!success)trace.append("（已跳过结束动作）");
-    if(mode==0&&success&&active==this&&(cycle==null||RunType.ORIGINAL.equals(cycle.kind))){
-     int end=Timer.p(this).getInt("end",0);
-     if(end!=0&&!performGlobalAction(end==1?GLOBAL_ACTION_HOME:GLOBAL_ACTION_LOCK_SCREEN))step("结束操作未成功");
-    }
     if(screen!=null&&screen.isHeld())screen.release();
     screen=null;
+    int end=RunType.finishAction(mode,success,cancelled,cycle==null||(!cycle.stopped&&cycle.confirmed&&RunType.ORIGINAL.equals(cycle.kind)),
+     Timer.p(this).getInt("end",0));
+    if(end!=0){
+     try{
+      if(active!=this||!Controls.belongs(getRootInActiveWindow(),Preflight.DELI))step("前台已变化，跳过结束操作");
+      else if(!performGlobalAction(end==1?GLOBAL_ACTION_HOME:GLOBAL_ACTION_LOCK_SCREEN))step("结束操作未成功");
+      else step(end==1?"已返回桌面":"已请求熄屏锁屏");
+     }catch(RuntimeException ignored){step("结束操作未成功");}
+    }
     String detail=trace.toString();
     Timer.p(this).edit().remove("unfinishedStage").apply();
     runningMonitor=null;monitor=null;ticket=null;
     busy.set(false);
     if(cycle!=null){Retry.finish(this,cycle,success,cancelled,detail);return;}
-    Timer.log(this,title+(cancelled?" · 已停止":success?" · 完成":" · 失败"),detail,success);
+    String completion=mode==Observation.MODE?" · 观察结束":" · 完成";
+    Timer.log(this,title+(cancelled?" · 已停止":success?completion:" · 失败"),detail,success);
     if((mode==9||mode==10)&&!cancelled&&active==this&&Controls.foreground(this)&&DisplayWake.on(this)
        &&!getSystemService(KeyguardManager.class).isKeyguardLocked()){
      try{startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

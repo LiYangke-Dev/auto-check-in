@@ -49,6 +49,7 @@ final class Diagnosis {
   return j<0?s:s.substring(j+1).trim();
  }
  static String event(int n){return n>=0&&n<EVENTS.length?EVENTS[n]:"未知事件";}
+ private static final Pattern TIMING=Pattern.compile("前台耗时 · (启动请求|轮询间隔|活动窗口|备用窗口|系统检查|启动重试) · [0-9]{1,7} ms");
  static String summary(String body){
   StringBuilder out=new StringBuilder();
   for(String line:body.split("\n")){
@@ -56,6 +57,8 @@ final class Diagnosis {
    boolean timed=m.matches();
    String s=timed?m.group(2):line;
    String info=timed&&s.startsWith("页面检查")?safePage(s):"";
+   if(timed&&TIMING.matcher(s).matches())info=s;
+   if(timed&&(s.equals("锁屏状态未稳定")||s.equals("等待图案控件超时")))info=s;
    if(!info.isEmpty())out.append("  ").append(info).append('\n');
    else for(String key:STEPS)if(s.contains(key)){
     out.append(timed?"  +"+Integer.parseInt(m.group(1))+"ms ":"  ").append(key).append('\n');break;

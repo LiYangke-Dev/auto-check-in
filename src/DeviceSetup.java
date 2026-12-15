@@ -8,12 +8,13 @@ final class DeviceSetup {
  final Main m;AlertDialog dialog;LinearLayout form;int page;boolean moving;String lastKey="";
  void update(){
   if(dialog==null||!dialog.isShowing())return;
-  String key=Access.status(m)+"|"+UnlockSettings.summary(m)+"|"+m.checks()[1]+"|"+m.checks()[2]+"|"+m.checks()[3]+"|"+Timer.p(m).getLong("loginChecked",0)+"|"+Timer.p(m).getLong("trialDue",0);
-  key+="|"+MockLocation.targetText(m)+"|"+MockLocation.mockAppAllowed(m)+"|"+MockLocation.locationEnabled(m)+"|"+MockLocation.locationPermission(m);
+  boolean[] checks=m.checks();
+  String key=Access.status(m)+"|"+UnlockSettings.summary(m)+"|"+checks[1]+"|"+checks[2]+"|"+Timer.p(m).getLong("loginChecked",0)+"|"+Timer.p(m).getLong("trialDue",0);
+  key+="|"+m.getSystemService(ActivityManager.class).isBackgroundRestricted()+"|"+MockLocation.targetText(m)+"|"+MockLocation.mockAppAllowed(m)+"|"+MockLocation.locationEnabled(m)+"|"+MockLocation.locationPermission(m);
   for(String test:new String[]{"wake","unlock","chain","alarm"})key+="|"+SetupCheck.result(m,test);
   if(!key.equals(lastKey)){lastKey=key;refresh();}
  }
- final String[] titles={"连接与权限","设置定位","登录与解锁","亮屏与解锁测试","不提交试运行","核对结果"};
+ final String[] titles={"连接无障碍","允许精确闹钟","允许通知","打开系统定位","允许精确位置","地图选点","选择模拟位置应用","核验登录","解锁方式","亮屏试运行","锁屏试运行（可选）","定时自检"};
  DeviceSetup(Main owner){m=owner;}
  void open(int n){
   page=n;
@@ -28,7 +29,7 @@ final class DeviceSetup {
   dialog=new AlertDialog.Builder(m).setTitle((page+1)+" / "+titles.length+"  "+titles[page]).setView(scroll)
    .setNegativeButton("稍后再说",null).setNeutralButton(page==0?"使用文档":"上一步",null)
    .setPositiveButton(page==titles.length-1?"完成":"下一步",null).create();
-  dialog.setOnDismissListener(d->{if(dialog==d&&!moving&&m.setup==this)m.setup=null;});
+  dialog.setOnDismissListener(d->{if(dialog==d&&!moving&&m.setup==this){m.setup=null;m.maybeNews();}});
   dialog.setOnShowListener(d->{
    dialog.getButton(-3).setOnClickListener(v->{if(page==0)Manual.show(m);else open(page-1);});
    dialog.getButton(-1).setOnClickListener(v->{if(page==titles.length-1)dialog.dismiss();else open(page+1);});
@@ -37,6 +38,13 @@ final class DeviceSetup {
  }
  void text(String s){form.addView(m.txt(s,14,m.muted,false));m.gap(form,8);}
  void action(String title,Runnable r){form.addView(m.btn(title,m.blue,m.pale,r));m.gap(form,8);}
+ boolean missingStep(){
+  Preflight.Problems missing=Preflight.check(m);
+  if(missing.first==null)return false;
+  text(missing.messages.get(0));
+  action("立即处理",()->m.fixFirst(missing.first));
+  return true;
+ }
  void progress(){
   LinearLayout bar=m.stack(true);
   for(int i=0;i<titles.length;i++){
@@ -55,7 +63,7 @@ final class DeviceSetup {
    if(first!=null)text("待设置 "+pending.messages.size()+" 项 · "+pending.messages.get(0));
    action("无障碍服务 · "+Access.status(m),()->m.open(0));
    if(first!=null&&first!=Preflight.Fix.ACCESS&&first!=Preflight.Fix.TARGET
-     &&first!=Preflight.Fix.UNLOCK&&first!=Preflight.Fix.BACKGROUND)
+     &&first!=Preflight.Fix.UNLOCK)
     action(first==Preflight.Fix.CHECK?"检查应用与登录":"处理待设置项",()->m.fixFirst(first));
    action("目标位置",m::openMapPicker);
    action("解锁与亮屏",()->new UnlockSettings(m).show());
@@ -63,45 +71,67 @@ final class DeviceSetup {
    return;
   }
   progress();
-  if(page==0){
-   text("先配置这台手机，再试运行。向导不会创建正式任务。中途退出后，可从设置 → 新手引导重新打开。");
-   text("请先安装并登录得力e+。点下方各项进入系统设置，返回后检查状态。");
-   boolean[] granted=m.checks();
-   for(int i=0;i<5;i++){final int n=i;action(m.names[i]+" · "+(i==0?Access.status(m):i==4?"手动核对":granted[i]?"已开启":"待检查"),()->m.open(n));}
-   text("无障碍应显示「已连接」。若已开启但未连接，请在系统里关闭后重新开启。");
-  }else if(page==1){
-   text("先开启系统定位并允许精确位置，再在内置地图选点并保存。");
-   action("系统定位 · "+(MockLocation.locationEnabled(m)?"已开启":"待开启"),()->m.fixFirst(Preflight.Fix.LOCATION));
-   action("精确位置 · "+(MockLocation.locationPermission(m)?"已允许":"待设置"),m::locationAccess);
-   action("地图选点 · "+(MockLocation.hasTarget(m)?"已保存":"未设置"),m::openMapPicker);
-   text("在开发者选项中找到「选择模拟位置信息应用」，选择 AutoCheckIn。同一时间只能选择一个应用。");
-   action("模拟位置应用 · "+(MockLocation.mockAppAllowed(m)?"已选择":"待选择"),m::openDevOptions);
-  }else if(page==2){
-   text("点「核验登录」后，等待得力e+ 打开并完成检查，再返回这里。核验不会提交打卡。");
-   action("登录核验 · "+(SafetyRule.fresh(System.currentTimeMillis(),Timer.p(m).getLong("loginChecked",0))?"近期已通过":"待核验"),()->Info.compatibility(m));
-   text("选择与系统锁屏一致的方式。无密码锁屏可选滑动。手动解锁需要本人在场。自动解锁时请妥善保管手机。");
-   action("解锁方式 · "+UnlockSettings.summary(m),()->new UnlockSettings(m).show());
-  }else if(page==3){
-   text("每次只测一项。点按钮后立即按电源键熄屏，等待 5 秒。回来查看结果，再测下一项。");
-   action("测试亮屏 · "+SetupCheck.result(m,"wake"),()->m.runItem(3));
-   action("测试解锁 · "+SetupCheck.result(m,"unlock"),()->m.runItem(4));
-   text("如果熄屏后仍在免密期，解锁测试可能无效。手动解锁用户可跳过自动解锁测试。");
-  }else if(page==4){
-   text("先试亮屏流程。看到打卡页后不要切换应用，等运行结束再返回「记录」。模拟定位会自动停止。");
-   String issue=Preflight.issues(m);
-   if(!issue.isEmpty())text("先处理以下项目\n"+issue);
-   action("亮屏试运行 · 不提交",()->m.runItem(2));
-   text("再测锁屏流程。选择等待时间后立即锁屏，让手机自行唤醒。两种试运行都停在提交前。");
-   if(Timer.p(m).getLong("trialDue",0)>0)text("已有锁屏试运行，请在任务页查看或取消。");
-   else action("锁屏试运行 · 不提交",()->Trial.choose(m));
-   text("连贯测试 · "+SetupCheck.result(m,"chain"));
-  }else{
-   text("定时自检只检查闹钟能否触发，不打开得力e+。");
-   action("15 秒定时自检",()->AlarmCheck.test(m));
-   text("定时触发 · "+SetupCheck.result(m,"alarm"));
-   text("当前状态 · "+SetupCheck.issue(m));
-   text("完成只会关闭向导。需要正式运行时，回到任务页核对账号和时间后再添加任务。正式任务可能产生真实考勤记录。");
-   action("查看使用文档",()->Manual.show(m));
+  if(page<=2){
+   String[] hints={"先安装并登录得力e+。在系统无障碍设置中找到 AutoCheckIn 并开启，返回后确认显示「已连接」。向导不会创建正式任务。",
+    "在系统设置里允许 AutoCheckIn 设置闹钟和提醒，让任务按时触发。",
+    "允许 AutoCheckIn 发送通知，运行时可在通知栏查看进度和停止操作。"};
+   text(hints[page]);
+   final int n=page;
+   boolean ready=m.checks()[n];
+   if(ready)text("已完成，可以点下一步。");
+   if(n!=1||android.os.Build.VERSION.SDK_INT>=31)
+    action(new String[]{"打开无障碍设置","打开闹钟权限设置","打开通知权限设置"}[n],()->m.open(n));
+   if(n==2&&android.os.Build.VERSION.SDK_INT>=34&&Timer.p(m).getInt("wake",0)==2
+      &&!m.getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent())
+    action("增强亮屏 · 全屏通知权限",m::fullScreenAccess);
+   if(n==0&&!ready)text(Access.status(m)+" · 开关已开但仍未连接时，请手动关掉再打开。");
+  }else switch(page){
+   case 3:
+    text("打开手机的定位服务，然后返回这里。");
+    if(MockLocation.locationEnabled(m))text("系统定位已开启。");
+    action("打开定位设置",()->m.fixFirst(Preflight.Fix.LOCATION));
+    break;
+   case 4:
+    text("为 AutoCheckIn 允许精确位置权限。");
+    if(MockLocation.locationPermission(m))text("已允许精确位置。");
+    action("设置位置权限",m::locationAccess);
+    break;
+   case 5:
+    text("移动地图选好位置，点保存后返回。");
+    action(MockLocation.hasTarget(m)?"已保存 · 重新选点":"打开地图",m::openMapPicker);
+    break;
+   case 6:
+    text("在开发者选项中找到「选择模拟位置信息应用」，选择 AutoCheckIn。");
+    if(MockLocation.mockAppAllowed(m))text("已选择 AutoCheckIn。");
+    action("打开开发者选项",m::openDevOptions);
+    break;
+   case 7:
+    text("确认得力e+ 已登录。核验只打开应用检查页面，不会提交。");
+    if(SafetyRule.fresh(System.currentTimeMillis(),Timer.p(m).getLong("loginChecked",0)))text("近期已通过核验。");
+    else if(!Access.issue(m).isEmpty())action("打开无障碍设置",()->m.open(0));
+    else action("核验登录 · 不提交",m::verifyLogin);
+    break;
+   case 8:
+    text("选与手机锁屏一致的方式。手动解锁需要你在场，自动解锁会暴露屏幕内容。");
+    action("当前 · "+UnlockSettings.summary(m),()->new UnlockSettings(m).show());
+    break;
+   case 9:
+    text("保持亮屏，等待流程停在提交前。不要触碰打卡按钮。缺少设置时会提示下一项。");
+    text("流程测试 · "+SetupCheck.result(m,"chain"));
+    if(!missingStep())action("亮屏试运行 · 不提交",()->m.runItem(2));
+    break;
+   case 10:
+    text("需要验证锁屏运行时，选好延时后立即锁屏。不需要可直接点下一步。");
+    if(Timer.p(m).getLong("trialDue",0)>0)action("取消锁屏试运行",m::trialMenu);
+    else if(!missingStep())action("安排锁屏试运行 · 不提交",m::trialMenu);
+    break;
+   case 11:
+    text("只检查闹钟，不会打开得力e+。完成向导不会创建任务。");
+    text("闹钟 · "+SetupCheck.result(m,"alarm"));
+    if(!Timer.exact(m))action("打开闹钟权限设置",()->m.open(1));
+    else action("15 秒定时自检",()->AlarmCheck.test(m));
+    text("当前状态 · "+SetupCheck.issue(m));
+    break;
   }
  }
 }

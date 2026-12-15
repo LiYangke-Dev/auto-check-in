@@ -12,8 +12,10 @@ final class Controls {
  }
  // Only the target's active/focused window can contribute nodes.
  static List<AccessibilityNodeInfo> roots(Flow f){
+  return roots(f,f.getRootInActiveWindow());
+ }
+ static List<AccessibilityNodeInfo> roots(Flow f,AccessibilityNodeInfo active){
   List<AccessibilityNodeInfo> out=new ArrayList<>();
-  AccessibilityNodeInfo active=f.getRootInActiveWindow();
   if(belongs(active,f.pkg))out.add(active);
   String activePackage=active==null?"":ControlRule.clean(active.getPackageName());
   boolean permitted=activePackage.isEmpty()||activePackage.equals(f.pkg)||activePackage.equals(f.getPackageName());
@@ -25,6 +27,9 @@ final class Controls {
    if(belongs(root,f.pkg)&&!out.contains(root))out.add(root);
   }
   return out;
+ }
+ static boolean foreground(Flow f,AccessibilityNodeInfo active){
+  return belongs(active,f.pkg)||!roots(f,active).isEmpty();
  }
  static boolean foreground(Flow f){return !roots(f).isEmpty();}
  static String label(AccessibilityNodeInfo n){
@@ -49,9 +54,12 @@ final class Controls {
    walk(n.getChild(i),pkg,text,ids,best,depth+1);
  }
  static AccessibilityNodeInfo find(Flow f,String regex,String... ids){
+  return findIn(f,roots(f),regex,ids);
+ }
+ static AccessibilityNodeInfo findIn(Flow f,List<AccessibilityNodeInfo> windows,String regex,String... ids){
   Match match=new Match();
   Pattern pattern=regex==null?null:Pattern.compile(regex);
-  for(AccessibilityNodeInfo root:roots(f))walk(root,f.pkg,pattern,ids,match,0);
+  for(AccessibilityNodeInfo root:windows)walk(root,f.pkg,pattern,ids,match,0);
   return match.node;
  }
  // On the workbench the text overlays a separate clickable image, not its parent.

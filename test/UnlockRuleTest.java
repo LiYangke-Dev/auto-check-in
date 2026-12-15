@@ -3,6 +3,19 @@ public class UnlockRuleTest {
  static void equal(String a,String b){if(!a.equals(b))throw new AssertionError();}
  static void invalid(String a){try{UnlockRule.pattern(a);}catch(IllegalArgumentException expected){return;}throw new AssertionError();}
  public static void main(String[] args){
+  assert UnlockRule.state(true,false)==UnlockRule.LockState.UNSTABLE;
+  assert UnlockRule.state(false,true)==UnlockRule.LockState.UNSTABLE;
+  assert UnlockRule.state(true,true)==UnlockRule.LockState.LOCKED;
+  assert UnlockRule.state(false,false)==UnlockRule.LockState.OPEN;
+  UnlockRule.LockSamples samples=new UnlockRule.LockSamples();
+  assert samples.sample(true,true)==UnlockRule.LockState.UNSTABLE;
+  assert samples.sample(false,true)==UnlockRule.LockState.UNSTABLE;
+  assert samples.sample(true,true)==UnlockRule.LockState.UNSTABLE;
+  assert samples.sample(true,true)==UnlockRule.LockState.LOCKED;
+  assert samples.sample(false,false)==UnlockRule.LockState.UNSTABLE;
+  assert samples.sample(false,false)==UnlockRule.LockState.OPEN;
+  assert UnlockRule.patternInTime(0)&&UnlockRule.patternInTime(2999);
+  assert !UnlockRule.patternInTime(3000)&&!UnlockRule.patternInTime(60300);
   equal(UnlockRule.pattern("1236"),"1236");
   equal(UnlockRule.pattern("1397"),"1236987");
   equal(UnlockRule.pattern("1596"),"1596");

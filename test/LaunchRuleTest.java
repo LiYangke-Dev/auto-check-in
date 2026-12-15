@@ -1,6 +1,34 @@
 package com.autocheck.app;
 public class LaunchRuleTest {
  public static void main(String[] args){
+  assert LaunchRule.processHint(true,false,false,200,100).contains("缓存");
+  assert LaunchRule.processHint(false,true,false,200,-1).contains("后台进程");
+  assert LaunchRule.processHint(false,false,true,200,-1).contains("可见");
+  assert LaunchRule.processHint(false,false,false,200,-1).contains("无法确认");
+  assert LaunchRule.processHint(false,false,false,60000,1).contains("未知");
+  assert LaunchRule.processHint(false,false,false,60001,1).contains("无法确认");
+  LaunchRule.Wait w=new LaunchRule.Wait(100);
+  assert !w.sample(true,280)&&!w.sample(true,460)&&w.sample(true,640);
+  w=new LaunchRule.Wait(0);
+  assert !w.sample(true,180)&&!w.sample(true,360);
+  assert !w.sample(true,60300)&&w.expired(60300)&&w.seen;
+  w=new LaunchRule.Wait(0);
+  assert !w.sample(true,180)&&!w.sample(true,360)&&!w.sample(true,4000);
+  assert !w.sample(true,4100);
+  assert !w.sample(false,4180)&&w.seen;
+  assert !w.sample(true,4360)&&!w.sample(true,4540)&&w.sample(true,4720);
+  w=new LaunchRule.Wait(0);
+  assert !w.sample(true,23999)&&w.deadline==25999;
+  assert !w.sample(false,24100)&&!w.sample(true,25999);
+  assert w.deadline==25999;
+  w=new LaunchRule.Wait(0);
+  assert !w.sample(true,300)&&!w.sample(true,500);
+  w.recovered(60300);
+  assert w.deadline==32000&&!w.sample(true,60300);
+  w=new LaunchRule.Wait(0);
+  assert !w.sample(true,300)&&!w.sample(true,500);
+  w.recovered(500);
+  assert !w.sample(true,1100)&&!w.sample(true,1300)&&w.sample(true,1500);
   String target="com.delicloud.app.smartoffice",home="com.bbk.launcher2";
   assert LaunchRule.classify(null,target,home)==LaunchRule.Seen.NONE;
   assert LaunchRule.classify("",target,home)==LaunchRule.Seen.NONE;

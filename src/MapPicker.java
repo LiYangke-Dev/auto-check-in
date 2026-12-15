@@ -129,12 +129,12 @@ public class MapPicker extends Activity {
   setTheme(dark ? R.style.AppThemeDark : R.style.AppThemeLight);
   super.onCreate(savedInstanceState);
   setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-  bg = dark ? 0xff11141a : 0xfff3f5fa;
-  card = dark ? 0xff20252e : 0xffffffff;
-  ink = dark ? 0xfff1f5ff : 0xff15223b;
-  muted = dark ? 0xffa8b4c9 : 0xff596882;
-  blue = dark ? 0xff91baff : 0xff215edc;
-  pale = dark ? 0xff253756 : 0xffe6eeff;
+  bg = dark ? 0xff000000 : 0xfff4eddf;
+  card = dark ? 0xff141518 : 0xfffffbf1;
+  ink = dark ? 0xffd4d3cf : 0xff332c24;
+  muted = dark ? 0xffabaeb6 : 0xff655b4e;
+  blue = dark ? 0xffdfba76 : 0xff83560f;
+  pale = dark ? 0xff302713 : 0xfff7e8c8;
   warn = dark ? 0xffff9e9e : 0xffc62828;
   getWindow().setStatusBarColor(bg);
   getWindow().setNavigationBarColor(card);
@@ -521,6 +521,7 @@ public class MapPicker extends Activity {
 
  private void saveAndFinish() {
   hideKeyboard();
+  if (MockLocation.manual() || Flow.busy.get()) { toast("请先关闭虚拟定位或结束任务"); return; }
   if (!hasPick) { toast("请先在地图上选择位置"); return; }
   if (!MockRule.valid(pickLat, pickLng)) { toast("坐标无效，请重新选择位置"); return; }
   try {
@@ -989,7 +990,7 @@ public class MapPicker extends Activity {
   t.setMinHeight(dp(48));
   t.setPadding(dp(8), dp(10), dp(8), dp(10));
   // Filled (blue) buttons get a contrasting ripple; pale buttons match Main's ripple.
-  int ripple = (back == blue) ? (dark ? 0x3311141a : 0x33ffffff) : (dark ? 0x22ffffff : 0x18215edc);
+  int ripple = (back == blue) ? (dark ? 0x33000000 : 0x33ffffff) : (dark ? 0x22ffffff : 0x1883560f);
   t.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), shape(back, 12), shape(0xffffffff, 12)));
   t.setOnClickListener(v -> fn.run());
   return t;

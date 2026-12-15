@@ -33,7 +33,7 @@ final class Health {
   m.gap(form,10);
   item(planned,"定时计划",planned?"已启用":"待检查");
   boolean[] aok=m.checks();
-  for(int i=0;i<4;i++)item(aok[i],m.names[i],i==0?Access.status(m):aok[i]?"已开启":"待设置");
+  for(int i=0;i<aok.length;i++)item(aok[i],m.names[i],i==0?Access.status(m):aok[i]?"已开启":"待设置");
   item(!p(m).getBoolean("unlockBlocked",false),"解锁方式",UnlockSettings.summary(m));
   item(SetupCheck.passed(m,"unlock"),"实测解锁",SetupCheck.result(m,"unlock"));
   item(SetupCheck.passed(m,"chain"),"连贯试运行",SetupCheck.result(m,"chain"));
@@ -45,6 +45,7 @@ final class Health {
 
   boolean deli=m.getPackageManager().getLaunchIntentForPackage("com.delicloud.app.smartoffice")!=null;
   item(deli,"得力e+",deli?"已安装":"未找到");
+  if(deli)form.addView(m.txt(DeliState.hint(m),13,m.muted,false));
   String blocked=Preflight.issues(m);
   item(blocked.isEmpty(),"运行前检查",blocked.isEmpty()?"通过":blocked);
   item(MockLocation.locationPermission(m),"精确位置",MockLocation.locationPermission(m)?"已授权":"未授权");

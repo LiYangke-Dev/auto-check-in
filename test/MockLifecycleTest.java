@@ -27,6 +27,31 @@ public class MockLifecycleTest {
    assert !MockLocation.clearTarget(c)&&MockLocation.hasTarget(c);
    MockLocation.stop();MockLocation.stop();
    assert m.active.isEmpty()&&!MockLocation.pending(c);
+   if(api==28||api==35){
+    java.util.concurrent.CountDownLatch ended=new java.util.concurrent.CountDownLatch(1);
+    MockLocation.startManual(c,ended::countDown);
+    Thread.sleep(230);
+    assert MockLocation.manual()&&MockLocation.running()&&m.active.size()==2;
+    assert !MockLocation.acquireTask(c)&&MockLocation.manual();
+    try{MockLocation.start(c,new MockLocation.Limit(40,()->false));throw new AssertionError();}
+    catch(Exception expected){assert MockLocation.manual();}
+    MockLocation.stopManual();
+    assert ended.await(2,java.util.concurrent.TimeUnit.SECONDS);
+    assert !MockLocation.manual()&&!MockLocation.pending(c)&&m.active.isEmpty();
+    assert MockLocation.acquireTask(c);
+    MockLocation.stopManual();
+    assert MockLocation.running()&&!MockLocation.manual();
+    MockLocation.stop();
+    MockLocation.startManual(c,()->{});
+    m.failInject=true;awaitStop();m.failInject=false;
+    assert !MockLocation.manual()&&!MockLocation.pending(c)&&m.active.isEmpty();
+    MockLocation.Limit limit=new MockLocation.Limit(40,()->false);
+    MockLocation.start(c,limit);awaitStop();
+    assert limit.expired&&m.active.isEmpty()&&!MockLocation.pending(c);
+    MockLocation.Limit cancelled=new MockLocation.Limit(30000,()->true);
+    MockLocation.start(c,cancelled);awaitStop();
+    assert !cancelled.expired&&m.active.isEmpty()&&!MockLocation.pending(c);
+   }
    m.failSecond=true;expectFailure(c);m.failSecond=false;
    assert m.active.isEmpty()&&!MockLocation.pending(c);
    m.failInject=true;expectFailure(c);m.failInject=false;

@@ -2,6 +2,14 @@ package com.autocheck.app;
 import static com.autocheck.app.Diagnosis.*;
 public class DiagnosisTest {
  public static void main(String[] args){
+  assert !summary("12:00:00  +1 ms  启动前 · 得力e+ · 检测到后台进程").contains("后台进程");
+  String prefix="12:00:00  +1 ms  ";
+  String timing="前台耗时 · 活动窗口 · 60300 ms";
+  assert summary(prefix+timing).contains(timing);
+  assert !summary(prefix+timing+" sensitive").contains("60300");
+  assert !summary(prefix+"前台耗时 · sensitive · 12 ms").contains("sensitive");
+  assert summary(prefix+"锁屏状态未稳定").contains("锁屏状态未稳定");
+  assert summary(prefix+"等待图案控件超时").contains("等待图案控件超时");
   assert accessIssue(true,true).isEmpty();
   assert accessIssue(false,true).equals(accessIssue(false,false));
   assert accessIssue(false,false).startsWith(DISABLED);

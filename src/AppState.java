@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 public final class AppState extends Application {
  public void onCreate(){
   super.onCreate();
+  LocationSwitch.clearNotification(this);
   MockLocation.recoverPending(this);
   SharedPreferences p=Timer.p(this);
   int phase=p.getInt("unfinishedStage",-1);

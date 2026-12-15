@@ -16,7 +16,7 @@ public class Trial extends BroadcastReceiver {
    .setItems(labels,(d,i)->scheduleTrial(m,delay[i],labels[i])).show();
  }
  static void scheduleTrial(Main m,long delay,String label){
-  if(!Preflight.issues(m).isEmpty()){Info.compatibility(m);return;}
+  if(!m.readyToRun())return;
   if(!exact(m)){m.toast("请先开启精确闹钟");return;}
   long due=System.currentTimeMillis()+delay;
   if(!p(m).edit().putLong("trialDue",due).commit()){m.toast("无法保存试运行");return;}

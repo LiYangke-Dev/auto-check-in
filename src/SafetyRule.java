@@ -17,6 +17,9 @@ final class SafetyRule {
  }
  static final String LOGIN=".*(?:账号已过期|登录已失效|账号已失效|重新登录|请先登录|登录过期|登录已过期|账号登录|密码登录|验证码登录|登录失效).*|登录|登 录";
  static final String DIALOG=".*(?:发现新版本|立即更新|立即升级|权限申请|请求权限|允许访问|需要权限|开启定位权限|版本更新|暂不更新).*|允许|不允许|仅在使用中允许";
+ private static final String COUNT="[（(]?\\s*[0-9]{1,2}\\s*(?:s|秒)?\\s*[）)]?";
+ static final String SPLASH="(?i)\\s*(?:(?:跳过(?:广告)?|skip(?: ad)?)\\s*(?:[|·]?\\s*"+COUNT+")?"
+   +"|"+COUNT+"\\s*(?:[|·]?\\s*(?:跳过(?:广告)?|skip(?: ad)?)|后自动关闭(?:广告)?)|广告\\s*"+COUNT+")\\s*";
  static final String LAUNCH="正在启动.*|正在加载.*|加载中.*|得力e\\+|跳过.*|(?i:skip.*)";
  static final String WORKBENCH="(?s).*(?:今日考勤|正在获取当前位置).*";
  static final long PAGE_WAIT=10000,SLOW_PAGE_WAIT=25000;

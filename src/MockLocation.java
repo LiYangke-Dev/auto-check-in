@@ -12,10 +12,8 @@ import android.os.Bundle;
 import android.os.Process;
 import android.os.SystemClock;
 
-// Built-in mock location engine. It only replaces the GPS and NETWORK providers with test
-// providers while a Flow run is active, injects the saved target, and restores the real
-// providers in stop(). No foreground service is used; the injector thread lives between
-// start() and stop().
+// A session belongs either to a single task or to the explicit user switch.
+// No resident service or persisted "on" preference. Recovery only removes stale overrides.
 final class MockLocation {
  private static final String PREF_LAT="mockLat";
  private static final String PREF_LNG="mockLng";
@@ -134,12 +132,48 @@ final class MockLocation {
   synchronized(LOCK){return engine!=null;}
  }
 
- static void start(Context c)throws Exception{
+ static void start(Context c)throws Exception{start(c,null);}
+ // Optional limit belongs to this engine only. A late window read cannot prolong observation.
+ static final class Limit {
+  final long duration;
+  final java.util.function.BooleanSupplier cancelled;
+  long started;
+  volatile boolean expired;
+  Limit(long duration,java.util.function.BooleanSupplier cancelled){
+   this.duration=duration;this.cancelled=cancelled;
+  }
+  long elapsed(){return (SystemClock.elapsedRealtimeNanos()-started)/1000000L;}
+  boolean stop(){
+   if(cancelled.getAsBoolean())return true;
+   if(elapsed()>=duration)expired=true;
+   return expired;
+  }
+ }
+ static boolean manual(){
+  synchronized(LOCK){return engine!=null&&engine.onEnd!=null;}
+ }
+ static void startManual(Context c,Runnable onEnd)throws Exception{
+  if(onEnd==null)throw new IllegalArgumentException();
+  start(c,null,onEnd);
+ }
+ static void stopManual(){
+  synchronized(LOCK){if(manual())stopLocked();}
+ }
+ // A task can reuse the existing target, but only releases providers it installed itself.
+ static boolean acquireTask(Context c)throws Exception{
+  synchronized(LOCK){
+   if(manual())return false;
+   start(c);
+   return true;
+  }
+ }
+ static void start(Context c,Limit limit)throws Exception{start(c,limit,null);}
+ private static void start(Context c,Limit limit,Runnable onEnd)throws Exception{
   if(c==null)throw new Exception(ERR_TARGET);
   Context app=appContext(c);
   synchronized(LOCK){
    lastContext=app;
-   // Stop any in-process run (and clear orphaned overrides) before validating a new run.
+   if(engine!=null)throw new Exception("定位正在使用，请先停止当前定位");
    stopLocked();
    double[] point=target(app);
    if(point==null)throw new Exception(ERR_TARGET);
@@ -162,7 +196,7 @@ final class MockLocation {
     manager.setTestProviderEnabled(LocationManager.GPS_PROVIDER,true);
     addTestProvider(manager,LocationManager.NETWORK_PROVIDER,false);
     manager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER,true);
-    next=new Engine(manager,point[0],point[1]);
+    next=new Engine(manager,point[0],point[1],limit,onEnd);
     inject(next);
     engine=next;
     next.thread.start();
@@ -294,7 +328,12 @@ final class MockLocation {
   final Thread thread;
   volatile boolean cancelled;
 
-  Engine(LocationManager manager,double latitude,double longitude){
+  final Limit limit;
+  final Runnable onEnd;
+  Engine(LocationManager manager,double latitude,double longitude,Limit limit,Runnable onEnd){
+   this.onEnd=onEnd;
+   this.limit=limit;
+   if(limit!=null)limit.started=SystemClock.elapsedRealtimeNanos();
    this.manager=manager;
    this.latitude=latitude;
    this.longitude=longitude;
@@ -302,16 +341,24 @@ final class MockLocation {
    thread.setDaemon(true);
   }
 
-  public void run(){loop();}
+  public void run(){
+   try{loop();}finally{if(onEnd!=null)onEnd.run();}
+  }
 
   void loop(){
+   long nextPermissionCheck=0;
    try{
     while(true){
      try{Thread.sleep(INTERVAL_MS);}catch(InterruptedException stop){break;}
      synchronized(LOCK){
       if(cancelled||engine!=this)break;
       try{
+       if(limit!=null&&limit.stop())return;
        if(!mockAppAllowed(lastContext))return;
+       if(onEnd!=null&&SystemClock.elapsedRealtimeNanos()>=nextPermissionCheck){
+        if(!locationEnabled(lastContext)||!locationPermission(lastContext))return;
+        nextPermissionCheck=SystemClock.elapsedRealtimeNanos()+1000000000L;
+       }
        inject(this);
       }catch(RuntimeException failure){
        return;

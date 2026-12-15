@@ -27,19 +27,12 @@ final class UnlockSettings {
         }).show();
     }
     void advanced(){
-        String[] options={"九宫格位置校准","上滑距离","数字输入后确认","亮屏兼容方式","全屏通知权限"};
+        String[] options={"九宫格位置校准","上滑距离","数字输入后确认","亮屏兼容方式"};
         new AlertDialog.Builder(m).setTitle("校准与兼容").setItems(options,(d,i)->{
             if(i==0)calibrate();
             if(i==1)m.choose("swipe","上滑方式",new String[]{"自动记住有效手势","标准上滑","长距离上滑","短距离上滑"},0);
             if(i==2)m.choose("enter","输入后确认",new String[]{"系统自动确认","点系统键盘的确认键"},0);
             if(i==3)m.choose("wake","亮屏兼容模式",new String[]{"自动（普通唤醒和亮屏页）","仅普通唤醒","增强（再尝试全屏通知）"},0);
-            if(i==4){
-                if(!m.getSystemService(NotificationManager.class).areNotificationsEnabled()){m.open(2);return;}
-                if(android.os.Build.VERSION.SDK_INT<34){m.toast("已允许通知");return;}
-                try{m.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                        android.net.Uri.parse("package:"+m.getPackageName())));}
-                catch(RuntimeException ex){m.open(4);}
-            }
         }).show();
     }
     void calibrate(){

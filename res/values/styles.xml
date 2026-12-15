@@ -2,28 +2,36 @@
 <resources>
     <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:alertDialogTheme">@style/RoundedDialogLight</item>
+        <item name="android:windowBackground">#f4eddf</item>
         <item name="android:timePickerDialogTheme">@style/RoundedTimeLight</item>
-        <item name="android:colorAccent">#ff215edc</item>
+        <item name="android:colorAccent">#ff83560f</item>
     </style>
     <style name="AppThemeDark" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:alertDialogTheme">@style/RoundedDialogDark</item>
+        <item name="android:windowBackground">#000000</item>
         <item name="android:timePickerDialogTheme">@style/RoundedTimeDark</item>
-        <item name="android:colorAccent">#ff91baff</item>
+        <item name="android:textColorPrimary">#ffd4d3cf</item>
+        <item name="android:textColorSecondary">#ffabaeb6</item>
+        <item name="android:colorAccent">#ffdfba76</item>
     </style>
     <style name="RoundedDialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_bg_light</item>
-        <item name="android:colorAccent">#ff215edc</item>
+        <item name="android:colorAccent">#ff83560f</item>
     </style>
     <style name="RoundedDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
-        <item name="android:colorAccent">#ff91baff</item>
+        <item name="android:textColorPrimary">#ffd4d3cf</item>
+        <item name="android:textColorSecondary">#ffabaeb6</item>
+        <item name="android:colorAccent">#ffdfba76</item>
     </style>
     <style name="RoundedTimeLight" parent="@android:style/Theme.Material.Light.Dialog">
         <item name="android:windowBackground">@drawable/dialog_bg_light</item>
-        <item name="android:colorAccent">#ff215edc</item>
+        <item name="android:colorAccent">#ff83560f</item>
     </style>
     <style name="RoundedTimeDark" parent="@android:style/Theme.Material.Dialog">
         <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
-        <item name="android:colorAccent">#ff91baff</item>
+        <item name="android:textColorPrimary">#ffd4d3cf</item>
+        <item name="android:textColorSecondary">#ffabaeb6</item>
+        <item name="android:colorAccent">#ffdfba76</item>
     </style>
 </resources>

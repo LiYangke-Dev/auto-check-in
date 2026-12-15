@@ -1,5 +1,21 @@
 package com.autocheck.app;
 final class UnlockRule {
+ static final long PATTERN_WAIT_MS=3000;
+ enum LockState { LOCKED, OPEN, UNSTABLE }
+ static final class LockSamples {
+  private LockState last;
+  LockState sample(boolean keyguard,boolean device){
+   LockState current=state(keyguard,device);
+   LockState result=current==last?current:LockState.UNSTABLE;
+   last=current;
+   return result;
+  }
+ }
+ static LockState state(boolean keyguard,boolean device){
+  if(keyguard!=device)return LockState.UNSTABLE;
+  return device?LockState.LOCKED:LockState.OPEN;
+ }
+ static boolean patternInTime(long elapsed){return elapsed>=0&&elapsed<PATTERN_WAIT_MS;}
  static String pattern(String input){
   if(input==null||!input.matches("[1-9]{4,9}"))throw new IllegalArgumentException("图案需输入 4–9 个点位编号");
   boolean[] used=new boolean[10];StringBuilder out=new StringBuilder();int prev=0;

@@ -58,8 +58,8 @@ java -jar "$bt\lib\apksigner.jar" sign --ks $KeyStore --ks-pass env:AC_PASS --ou
 Verify-Step
 java -jar "$bt\lib\apksigner.jar" verify --verbose signed.apk
 Verify-Step
-Copy-Item signed.apk "$dest\AutoCheckIn.apk" -Force
-Write-Host "AutoCheckIn $version verified: $dest\AutoCheckIn.apk"
+Copy-Item signed.apk "$dest\AutoCheckIn-v$version.apk" -Force
+Write-Host "AutoCheckIn $version verified: $dest\AutoCheckIn-v$version.apk"
 }finally{
  $env:AC_PASS=$previous
 Pop-Location
