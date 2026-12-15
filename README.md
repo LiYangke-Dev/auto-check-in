@@ -6,6 +6,12 @@ Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置
 
 [使用文档](assets/manual.md) · [隐私与风险](SECURITY.md) · [开发指南](AGENTS.md) · [更新记录](CHANGELOG.md)
 
+## 当前版本
+
+首版源码标签为 `v1.0.0`。本地 17 组规则测试通过，已在一台手机上完成同签名覆盖升级。升级前任务列表为空。长时后台、重启恢复和实际考勤结果仍待验证。详见 [测试报告](TEST-REPORT.md)。
+
+已有安装的用户请先核对签名，避开任务执行时段再覆盖升级。升级会重新检查计划，仍在执行时段内的到期任务可能启动。请勿为解决签名冲突而卸载原应用，卸载会清空本地数据。
+
 ## 开始使用
 
 1. 安装应用，阅读隐私说明。登录得力e+，确认当前账号。
@@ -41,7 +47,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 规则测试只需要 JDK。构建成功后生成 `out\AutoCheckIn.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
 
-默认使用本机调试签名。不同电脑生成的签名通常不同。覆盖升级前请核对签名，卸载会清空应用数据。
+默认使用本机调试签名。不同电脑生成的签名通常不同。
+
+## 仓库结构
+
+| 路径 | 内容 |
+| --- | --- |
+| [src](src) | 应用界面、计划调度、执行流程与设备适配 |
+| [assets](assets) 和 [res](res) | 内置地图、离线文档和 Android 资源 |
+| [test](test) | JVM 规则测试与 Android 平台替身 |
+| [test.ps1](test.ps1) 和 [build.ps1](build.ps1) | 本地测试、构建与验签 |
+| [GitHub Actions](.github/workflows/check.yml) | Windows 自动测试与构建工作流 |
 
 ## 开发与反馈
 
