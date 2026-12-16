@@ -15,7 +15,11 @@ public class UnlockRuleTest {
   assert samples.sample(false,false)==UnlockRule.LockState.UNSTABLE;
   assert samples.sample(false,false)==UnlockRule.LockState.OPEN;
   assert UnlockRule.patternInTime(0)&&UnlockRule.patternInTime(2999);
-  assert !UnlockRule.patternInTime(3000)&&!UnlockRule.patternInTime(60300);
+  assert UnlockRule.patternInTime(4999)&&!UnlockRule.patternInTime(5000)&&!UnlockRule.patternInTime(60300);
+  assert UnlockRule.settled(600,true,true,true);
+  assert !UnlockRule.settled(599,true,true,true)&&!UnlockRule.settled(3000,true,true,true);
+  assert !UnlockRule.settled(700,false,true,true)&&!UnlockRule.settled(700,true,false,true);
+  assert !UnlockRule.settled(700,true,true,false);
   equal(UnlockRule.pattern("1236"),"1236");
   equal(UnlockRule.pattern("1397"),"1236987");
   equal(UnlockRule.pattern("1596"),"1596");

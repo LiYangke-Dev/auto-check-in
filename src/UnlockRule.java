@@ -1,6 +1,9 @@
 package com.autocheck.app;
 final class UnlockRule {
- static final long PATTERN_WAIT_MS=3000;
+ static final long PATTERN_WAIT_MS=5000;
+ static boolean settled(long elapsed,boolean locked,boolean screenOn,boolean systemWindow){
+  return elapsed>=600&&elapsed<3000&&locked&&screenOn&&systemWindow;
+ }
  enum LockState { LOCKED, OPEN, UNSTABLE }
  static final class LockSamples {
   private LockState last;

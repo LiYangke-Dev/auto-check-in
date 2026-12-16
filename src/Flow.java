@@ -287,18 +287,57 @@ public class Flow extends AccessibilityService {
  }
  AccessibilityNodeInfo patternNode(AccessibilityNodeInfo n,int depth){
   if(n==null||depth>35)return null;
-  if(n.isVisibleToUser()&&String.valueOf(n.getClassName()).endsWith("LockPatternView"))return n;
+  if(Controls.usable(n,pkg)&&String.valueOf(n.getClassName()).endsWith("LockPatternView"))return n;
   for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo found=patternNode(n.getChild(i),depth+1);if(found!=null)return found;}
   return null;
  }
  AccessibilityNodeInfo patternView(){
   AccessibilityNodeInfo view=Controls.find(this,null,"lockPatternView","lock_pattern_view","keyguard_pattern_view","colorLockPatternView");
-  if(view==null){
-   AccessibilityNodeInfo root=getRootInActiveWindow();
-   if(front(root))view=patternNode(root,0);
+  if(view==null)for(AccessibilityNodeInfo root:Controls.roots(this)){
+   view=patternNode(root,0);if(view!=null)break;
   }
-  if(view==null)view=find(".*(?:绘制图案|解锁图案|绘制解锁图形|Draw pattern|图案区域|Pattern area).*");
+  if(view==null)view=find("(?i).*(?:图案区域|Pattern area).*");
   return view;
+ }
+ boolean patternHint(){
+  return find("(?i).*(?:绘制图案|解锁图案|绘制解锁图形|绘制图形|Draw pattern).*")!=null;
+ }
+ void preparePatternPage(KeyguardManager k,int style)throws Exception{
+  long start=SystemClock.elapsedRealtime();
+  while(true){
+   checkpoint();
+   boolean locked=k.isKeyguardLocked()&&k.isDeviceLocked();
+   boolean on=DisplayWake.on(this),system=front(getRootInActiveWindow());
+   long elapsed=SystemClock.elapsedRealtime()-start;
+   check(elapsed<3000,"亮屏后系统锁屏窗口未就绪，未上滑");
+   if(UnlockRule.settled(elapsed,locked,on,system))break;
+   pause(120);
+  }
+  checkCredentialPage();
+  if(patternView()!=null||patternHint()){step("已在图案页，跳过上滑");return;}
+  check(digit('0')==null||digit('8')==null,"当前为数字键盘，停止图案检测");
+  check(Controls.find(this,"(?i).*(?:上滑解锁|向上滑动|上滑打开|Swipe up).*","keyguard_status_view","keyguard_clock_container","keyguard_bottom_area","keyguard_indication_text","keyguard_clock_view","keyguard_status_bar")!=null,
+   "未识别系统锁屏首页，未上滑");
+  requireTarget();
+  check(k.isKeyguardLocked()&&k.isDeviceLocked()&&DisplayWake.on(this),"锁屏状态已变化");
+  gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);
+  step("锁屏上滑手势完成");
+  pause(1300);
+ }
+ void probePatternPage()throws Exception{
+  KeyguardManager k=getSystemService(KeyguardManager.class);
+  check(!DisplayWake.on(this),"请先熄屏再检测");
+  screen=DisplayWake.acquire(this,this::pause,this::step);
+  android.util.Log.i("AutoCheckInProbe","display-on");
+  check(stablePatternLock(k),"未进入密码锁定");
+  pkg="com.android.systemui";
+  SharedPreferences prefs=Timer.p(this);
+  int choice=prefs.getInt("swipe",0);
+  preparePatternPage(k,choice==0?prefs.getInt("lastSwipe",1):choice);
+  android.util.Log.i("AutoCheckInProbe","page-prepared");
+  awaitPattern(k);
+  android.util.Log.i("AutoCheckInProbe","pattern-view-confirmed");
+  step("已识别图案控件，检测结束，未输入");
  }
  void checkCredentialPage()throws Exception{
   requireTarget();
@@ -327,7 +366,7 @@ public class Flow extends AccessibilityService {
    if(view!=null)return view;
    pause(120);
   }
-  step("等待图案控件超时");
+  step(patternHint()?"已出现图案提示，但系统未提供图案控件":"等待图案控件超时，未识别图案页");
   throw new Exception("未确认图案锁屏，未执行图案手势");
  }
  void drawPattern(KeyguardManager k)throws Exception{
@@ -414,8 +453,8 @@ public class Flow extends AccessibilityService {
    int choice=prefs.getInt("swipe",0),style=choice==0?prefs.getInt("lastSwipe",1):choice;
    if("swipe".equals(mode)){slideOnly(k,choice);return;}
    boolean swiped=false;
-   boolean patternReady=pattern&&patternView()!=null;
-   if(k.isKeyguardLocked()&&!patternReady&&(digit('0')==null||digit('8')==null)){
+   if(pattern)preparePatternPage(k,style);
+   else if(k.isKeyguardLocked()&&(digit('0')==null||digit('8')==null)){
     gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);swiped=true;pause(1300);
    }
    if(pattern){
@@ -951,7 +990,9 @@ public class Flow extends AccessibilityService {
     step("起始锁屏状态 · "+(initiallyLocked?"已锁定":"未进入密码锁定"));
     check(Timer.p(this).getBoolean("privacy1",false),"请先阅读隐私说明");
     if(mode==0||mode==6||mode==Observation.MODE)step("启动前 · 得力e+ · "+DeliState.check(this));
-    if(mode==Observation.MODE){
+    if(mode==WakeTest.PROBE){
+     probePatternPage();
+    }else if(mode==Observation.MODE){
      check(cycle==null,"仅测试定位只能手动启动");
      Observation.run(this);
     }else if(mode==10){

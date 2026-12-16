@@ -542,12 +542,13 @@ public class Main extends Activity {
  }
  void testMenu(){
   String[] categories={"亮屏与解锁","应用与地图","通知与定时"};
-  int[][] indices={{3,4,7},{6,12},{8,10,11}};
-  String[][] labels={{"测试亮屏 · 5 秒后","测试解锁 · 5 秒后","测试熄屏"},{"打开得力e+","检测地图网络"},{"测试通知","测试运行进度 · 10 秒","定时自检 · 15 秒"}};
+  int[][] indices={{3,4,7,13},{6,12},{8,10,11}};
+  String[][] labels={{"测试亮屏 · 5 秒后","测试解锁 · 5 秒后","测试熄屏","检测图案锁屏页 · 5 秒后上滑，不输入"},{"打开得力e+","检测地图网络"},{"测试通知","测试运行进度 · 10 秒","定时自检 · 15 秒"}};
   new AlertDialog.Builder(this).setTitle("选择测试项目").setItems(categories,(d,i)->
    new AlertDialog.Builder(this).setTitle(categories[i]).setItems(labels[i],(dd,k)->runItem(indices[i][k])).show()).show();
  }
  void runItem(final int i){
+  if(i==13){WakeTest.plan(this,false,true);return;}
   if(i<=2&&!readyToRun())return;
   if(i==12){Preflight.probe(this);return;}
   String[] items={"立即运行","倒计时","试运行至打卡页面，不提交","测试亮屏","测试解锁",null,"打开得力e+","测试熄屏","测试通知",null,"测试运行进度（10 秒）","定时自检"};
@@ -668,15 +669,12 @@ public class Main extends Activity {
   shell.addView(head,-1,-2);
   ScrollView scroll=new ScrollView(this);scroll.addView(items);
   items.setPadding(dp(8),dp(18),dp(8),dp(8));
-  newsItem(items,R.drawable.ic_alarm,blue,pale,"允许再次签到","新任务遇到上次成功页时会尝试返回。提交后结果不明时只核对。");
-  gap(items,12);
-  newsItem(items,R.drawable.ic_pin,dark?0xff7bcdba:0xff087764,dark?0xff193935:0xffdef7f0,
-   "虚拟定位，一键开关","不跳转、不倒计时。会影响其他应用，用完请记得关闭。");
+  newsItem(items,R.drawable.ic_alarm,blue,pale,"亮屏后再上滑","等待系统锁屏窗口就绪。已显示图案页时跳过上滑。");
   gap(items,12);
   newsItem(items,R.drawable.theme_moon,dark?0xffb5a5ee:0xff6544b8,dark?0xff312a49:0xffeee9ff,
-   "签到后由你选择","到「设置 → 任务执行」选择保持页面、返回桌面或熄屏锁屏。");
+   "检测九宫格，不输入图案","在设置的「设备与流程测试」中选择「亮屏与解锁」，可单独检测图案锁屏页。");
   gap(items,12);
-  newsItem(items,R.drawable.pulse,blue,pale,"流动彩条默认开启","运行时在屏幕顶部查看进度。已选的显示方式会保留。");
+  newsItem(items,R.drawable.pulse,blue,pale,"区分提示文字和图案控件","最多等待 5 秒，未识别到图案控件时停止输入。");
   gap(items,16);
   LinearLayout thanks=stack(false);thanks.setGravity(Gravity.CENTER_HORIZONTAL);
   thanks.addView(btn("☕  打赏支持  ♡",supportInk(),supportFill(),()->{newsDialog.dismiss();showSupport();}),-2,-2);
