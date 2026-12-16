@@ -4,15 +4,15 @@
 
 Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置执行计划，通过无障碍服务观察页面并执行操作。支持亮屏、锁屏试运行和本地运行记录。
 
-**1.1.0** · Android 9 及以上 · 原生 Java · 简体中文
+**1.1.1** · Android 9 及以上 · 原生 Java · 简体中文
 
-**[下载 AutoCheckIn-v1.1.0.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.1.0/AutoCheckIn-v1.1.0.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.1.0)
+**[下载 AutoCheckIn-v1.1.1.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.1.1/AutoCheckIn-v1.1.1.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.1.1)
 
 [使用文档](assets/manual.md) · [隐私与风险](SECURITY.md) · [开发指南](AGENTS.md) · [更新记录](CHANGELOG.md)
 
 ## 当前版本
 
-1.1.0 新增虚拟定位开关、流动进度条和可复制的诊断报告，改进新手引导、启动等待与锁屏识别。沿用 1.0.0 的本机调试签名。验证范围见[测试报告](TEST-REPORT.md)。
+1.1.1 改进上次打卡成功页残留时的处理，任务页虚拟定位改用红绿图标。每次新任务都可能再次打卡，提交结果不明时请先核对记录。沿用 1.0.0 的本机调试签名。验证范围见[测试报告](TEST-REPORT.md)。
 
 已有安装的用户请先核对签名，避开任务执行时段再覆盖升级。升级会重新检查计划，仍在执行时段内的到期任务可能启动。请勿为解决签名冲突而卸载原应用，卸载会清空本地数据。
 
@@ -50,7 +50,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-规则测试只需要 JDK。构建成功后生成 `out\AutoCheckIn-v1.1.0.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
+规则测试只需要 JDK。构建时另用模拟页面运行签到流程回归，测试代码不会打进 APK。构建成功后生成 `out\AutoCheckIn-v1.1.1.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
 
 默认使用本机调试签名。不同电脑生成的签名通常不同。
 

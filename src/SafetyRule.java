@@ -21,6 +21,30 @@ final class SafetyRule {
  static final String SPLASH="(?i)\\s*(?:(?:跳过(?:广告)?|skip(?: ad)?)\\s*(?:[|·]?\\s*"+COUNT+")?"
    +"|"+COUNT+"\\s*(?:[|·]?\\s*(?:跳过(?:广告)?|skip(?: ad)?)|后自动关闭(?:广告)?)|广告\\s*"+COUNT+")\\s*";
  static final String LAUNCH="正在启动.*|正在加载.*|加载中.*|得力e\\+|跳过.*|(?i:skip.*)";
+ static final String REPEAT_BUTTON="(?:重新打卡|再次打卡|更新打卡|再打一次卡)";
+ static boolean canLeaveReceipt(int mode,boolean verifying,boolean sent,boolean alreadyReturned){
+  return (mode==0||mode==6)&&!verifying&&!sent&&!alreadyReturned;
+ }
+ static boolean newReceipt(String before,String after){
+  if(after==null||!after.matches("(?:[01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"))return false;
+  if(before==null)return true;
+  return !(before.length()==7?"0"+before:before).equals(after.length()==7?"0"+after:after);
+ }
+ // Compare the displayed clock with the request window. Legacy tickets lack sentAt.
+ static boolean receiptInWindow(long sentAt,long now,String stamp){
+  if(!newReceipt(null,stamp))return false;
+  if(sentAt==0)return true;
+  if(sentAt>now)return false;
+  java.util.Calendar time=java.util.Calendar.getInstance();
+  time.setTimeInMillis(now);
+  String[] fields=stamp.split(":");
+  time.set(java.util.Calendar.HOUR_OF_DAY,Integer.parseInt(fields[0]));
+  time.set(java.util.Calendar.MINUTE,Integer.parseInt(fields[1]));
+  time.set(java.util.Calendar.SECOND,Integer.parseInt(fields[2]));
+  time.set(java.util.Calendar.MILLISECOND,0);
+  if(time.getTimeInMillis()>now)time.add(java.util.Calendar.DATE,-1);
+  return time.getTimeInMillis()>=sentAt-sentAt%1000;
+ }
  static final String WORKBENCH="(?s).*(?:今日考勤|正在获取当前位置).*";
  static final long PAGE_WAIT=10000,SLOW_PAGE_WAIT=25000;
  static final int SWIPE_FIRST_SETTLE=6,SWIPE_BACKUP_SETTLE=14;

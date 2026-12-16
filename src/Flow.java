@@ -572,7 +572,67 @@ public class Flow extends AccessibilityService {
    pause(300);
   }
  }
- void prepare()throws Exception{launch("得力e+");location();}
+ // Only a fresh run may navigate away from a receipt. Receipt verification never enters here.
+ static final class PreviousReceipt extends Exception{
+  PreviousReceipt(){super("仍停留在上次打卡成功页，未提交");}
+ }
+ String priorReceipt;
+ long submittedAt;
+ long wallNow(){return System.currentTimeMillis();}
+ boolean freshReceipt(String stamp){
+  return submittedAt>0&&SafetyRule.newReceipt(priorReceipt,stamp)
+   &&SafetyRule.receiptInWindow(submittedAt,wallNow(),stamp);
+ }
+ void prepare(int mode)throws Exception{
+  launch("得力e+");
+  boolean returned=false;
+  while(true){
+   try{location();readyLocation();return;}
+   catch(PreviousReceipt old){
+    if(!SafetyRule.canLeaveReceipt(mode,ticket!=null&&ticket.verify,monitor==null||monitor.submitted,returned))throw old;
+    returned=true;
+    leaveReceipt();
+   }
+  }
+ }
+ void leaveReceipt()throws Exception{
+  guardPage();
+  AccessibilityNodeInfo receipt=find(ok);
+  if(receipt==null)return;
+  int window=receipt.getWindowId();
+  String stamp=resultTime();
+  pause(400);guardPage();
+  AccessibilityNodeInfo current=find(ok);
+  if(current==null)return;
+  check(active==this&&Preflight.DELI.equals(pkg)&&current.getWindowId()==window
+   &&java.util.Objects.equals(stamp,resultTime()),"成功页正在变化，未提交");
+  AccessibilityNodeInfo root=getRootInActiveWindow();
+  check(front(root)&&root.getWindowId()==window&&current.refresh()&&Controls.usable(current,pkg)
+   &&label(current).matches(ok),"未确认得力e+成功页，未提交");
+  priorReceipt=stamp;
+  checkpoint();
+  check(performGlobalAction(GLOBAL_ACTION_BACK),"无法返回考勤页，未提交");
+  step("本轮尚未提交 · 已从上次成功页请求返回");
+  String home=homePackage();
+  long end=SystemClock.elapsedRealtime()+4000;
+  while(SystemClock.elapsedRealtime()<end){
+   pause(300);
+   if(active!=this)throw disconnected();
+   AccessibilityNodeInfo next=getRootInActiveWindow();
+   if(next==null)continue;
+   if(front(next)){
+    if(find(ok)==null)return;
+    continue;
+   }
+   String name=ControlRule.clean(next.getPackageName());
+   if(!getPackageName().equals(name)&&LaunchRule.classify(name,pkg,home)!=LaunchRule.Seen.HOME)throw new Changed();
+   pause(300);
+   check(active==this&&Controls.belongs(getRootInActiveWindow(),name)&&DisplayWake.on(this)
+    &&!getSystemService(KeyguardManager.class).isKeyguardLocked(),"返回后前台已变化，未提交");
+   launch("得力e+");return;
+  }
+  throw new PreviousReceipt();
+ }
  AccessibilityNodeInfo pointNode(String key){
   switch(key){
    case "relocate":return Controls.find(this,"重新定位","tv_map_check_in");
@@ -610,25 +670,42 @@ public class Flow extends AccessibilityService {
   step("本次已识别 "+calibrated+" / 1 项");
   check(calibrated>0,"未确认按钮，请打开得力e+定位页后重试，或尝试增强模式");
  }
- String ok="(?:上班|下班)?打卡成功[！!。]?",action="(?:上班|下班)?打卡(?:\\s*[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?";
+ String ok="(?:上班|下班)?打卡成功[！!。]?",action=SafetyRule.REPEAT_BUTTON+"|(?:上班|下班)?打卡(?:\\s*[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?";
  static final String RANGE_BAD=SafetyRule.OUTSIDE+"|"+SafetyRule.LOCATING;
  void location()throws Exception{
   AccessibilityNodeInfo item=awaitPage();
-  if(label(item).matches(ok))throw new Exception("已有打卡成功页，请核对记录");
-  if(label(item).equals("重新定位")){
+  if(label(item).matches(ok)||find(ok)!=null){
+   // Some layouts keep the previous receipt beside a new, explicit repeat action.
+   String previous=resultTime();
+   if(previous==null||repeatButton()==null||find("我的位置|已在打卡范围内")==null)throw new PreviousReceipt();
+   priorReceipt=previous;
+   step("已识别再次打卡入口，重新检查定位");
+  }
+  if(find("重新定位")!=null){
    guardPage();
    AccessibilityNodeInfo relocate=find("重新定位");
    check(relocate!=null&&"重新定位".equals(label(relocate)),"重新定位控件已变化");
+   AccessibilityNodeInfo repeat=repeatButton();
+   if(repeat!=null){
+    AccessibilityNodeInfo repeatTarget=Controls.clickable(this,repeat);
+    check(repeatTarget!=null&&!repeatTarget.equals(Controls.clickable(this,relocate)),
+     "重新定位与再次打卡控件无法区分，未提交");
+   }
    step("点击重新定位");hitRelocate(relocate);
   }
+  if(receiptBlocks())throw new PreviousReceipt();
+  if(priorReceipt!=null&&repeatButton()!=null&&find("我的位置|已在打卡范围内")!=null)return;
   boolean workbench=find("我的位置")==null&&find("已在打卡范围内")!=null;
   if(workbench){
    step("工作台 · 已在打卡页面");
   }else{
-   need("我的位置",8500,"我的位置");step("已进入定位页");
+   if(label(need("我的位置|"+ok,8500,"我的位置")).matches(ok))throw new PreviousReceipt();
+   step("已进入定位页");
   }
   String expected=workbench?action+"|"+ControlRule.SHIFT:action;
-  need(ok+"|"+expected,9000,"打卡控件");if(find("重新定位")==null)confirmPoint("relocate");step("已识别定位页控件");
+  if(label(need(ok+"|"+expected,9000,"打卡控件")).matches(ok))throw new PreviousReceipt();
+  if(find("重新定位")==null)confirmPoint("relocate");
+  step("已识别定位页控件");
   if(find("重新定位")!=null&&find(ok)==null&&find(expected)==null)throw new Exception("定位尚未完成，未出现打卡按钮");
  }
  String resultTime(){
@@ -637,12 +714,23 @@ public class Flow extends AccessibilityService {
   if(status==null||time==null||!label(status).matches(ok)||!label(time).matches("[0-9]{1,2}:[0-9]{2}:[0-9]{2}"))return null;
   return label(time);
  }
+ AccessibilityNodeInfo repeatButton(){
+  AccessibilityNodeInfo button=find(SafetyRule.REPEAT_BUTTON);
+  if(button==null||!button.isEnabled()||!label(button).matches(SafetyRule.REPEAT_BUTTON))return null;
+  return Controls.clickable(this,button)==null?null:button;
+ }
+ boolean receiptBlocks(){
+  if(find(ok)==null&&resultTime()==null)return false;
+  return priorReceipt==null||!priorReceipt.equals(resultTime())||repeatButton()==null;
+ }
  String buttonIssue;
  AccessibilityNodeInfo punchButton(){
   return punchButton(find("我的位置")==null&&find("已在打卡范围内")!=null);
  }
  AccessibilityNodeInfo punchButton(boolean workbench){
   buttonIssue="未找到打卡控件";
+  AccessibilityNodeInfo repeat=repeatButton();
+  if(repeat!=null)return repeat;
   if(workbench){
    AccessibilityNodeInfo dashboard=byId(ControlRule.CIRCLE);
    if(dashboard!=null){
@@ -692,7 +780,7 @@ public class Flow extends AccessibilityService {
   boolean map=find("我的位置")!=null,inRange=find("已在打卡范围内")!=null;
   boolean button=punchButton(!map&&inRange)!=null;
   boolean blocked=find("重新定位|"+RANGE_BAD)!=null;
-  boolean success=find(ok)!=null||resultTime()!=null;
+  boolean success=receiptBlocks();
   lastBlock=success?"已出现成功页面":blocked?"页面仍需重新定位":!map&&!inRange?"位置标志未出现":
    !button?buttonIssue:"已就绪，等待连续确认";
   return SafetyRule.ready(map,inRange,button,blocked,success);
@@ -702,7 +790,7 @@ public class Flow extends AccessibilityService {
   SafetyRule.RangeWait range=new SafetyRule.RangeWait(SystemClock.elapsedRealtime());
   while(stable<3&&!range.expired(SystemClock.elapsedRealtime())){
    guardPage();
-   check(find(ok)==null&&resultTime()==null,"已有成功页面，请核对记录，本次不提交");
+   if(receiptBlocks())throw new PreviousReceipt();
    boolean outside=find(SafetyRule.OUTSIDE)!=null;
    boolean locating=find(SafetyRule.LOCATING)!=null;
    if(locating||outside)lastBlock=locating?"仍在获取位置":"超出打卡范围";
@@ -724,10 +812,10 @@ public class Flow extends AccessibilityService {
   check(stable==3,"解锁状态不稳定，已停止后续操作");
  }
  void punch()throws Exception{
-  check(find(ok)==null&&resultTime()==null,"已有成功页面，未发起新提交");
+  check(!receiptBlocks(),"成功页面已变化，未发起新提交");
   check(find("我的位置")!=null||find("已在打卡范围内")!=null,"定位页面不可用");
   pause(900);guardPage();
-  check((find("我的位置")!=null||find("已在打卡范围内")!=null)&&find(ok)==null,"页面已变化，未提交");
+  check((find("我的位置")!=null||find("已在打卡范围内")!=null)&&!receiptBlocks(),"页面已变化，未提交");
   check(find(RANGE_BAD+"|重新定位")==null,"定位未就绪，未提交");
   AccessibilityNodeInfo b=punchButton();
   check(b!=null,"没有识别到打卡按钮，未提交");
@@ -737,12 +825,17 @@ public class Flow extends AccessibilityService {
   check(target!=null&&target.isEnabled()&&target.isClickable()&&target.isVisibleToUser(),"没有找到可用的打卡控件");
   guardPage();check(pageReady(),"页面已变化，未提交");
   check(Controls.foreground(this)&&target.refresh(),"页面变化，未提交");
-  if(ControlRule.id(ControlRule.CIRCLE,b.getViewIdResourceName())){
+  if(label(b).matches(SafetyRule.REPEAT_BUTTON)||find(ok)!=null){
+   AccessibilityNodeInfo repeat=repeatButton();
+   check(repeat!=null&&repeat.equals(b)&&target.equals(Controls.clickable(this,repeat))&&!receiptBlocks(),
+    "再次打卡控件已变化，未提交");
+  }else if(ControlRule.id(ControlRule.CIRCLE,b.getViewIdResourceName())){
    check(target.equals(b)&&find("我的位置")==null&&find("已在打卡范围内")!=null
     &&Controls.pairedCircle(this,target,byId(ControlRule.SHIFT_LABEL)),"工作台按钮已变化，未提交");
   }
   step("请求点击打卡控件");
   checkpoint();
+  submittedAt=wallNow();
   if(ticket!=null)Retry.mark(this,ticket,"sent");
   checkpoint();
   if(monitor!=null)monitor.submitted=true;
@@ -753,7 +846,7 @@ public class Flow extends AccessibilityService {
   long until=SystemClock.elapsedRealtime()+20000;
   while(SystemClock.elapsedRealtime()<until){
    guardPage();String stamp=resultTime();
-   if(stamp!=null){if(ticket!=null)Retry.confirm(this,ticket);step("得力e+ 显示打卡成功 · "+stamp);pause(3000);return;}
+   if(freshReceipt(stamp)){if(ticket!=null)Retry.confirm(this,ticket);step("得力e+ 显示打卡成功 · "+stamp);pause(3000);return;}
    AccessibilityNodeInfo err=find("(?:上班|下班)?打卡失败.*|"+RANGE_BAD);
    if(err!=null)throw new Exception("页面提示打卡失败或位置不符");
    pause(200);
@@ -765,7 +858,7 @@ public class Flow extends AccessibilityService {
  void deli(int mode)throws Exception{
   stage("得力e+定位确认");
   try{
-   prepare();readyLocation();
+   prepare(mode);
    if(mode==0){stage("提交与结果确认");punch();}
    else step("连贯试运行通过，停在提交前");
   }catch(Exception failure){
@@ -811,7 +904,7 @@ public class Flow extends AccessibilityService {
     f.guardPage();
     if(kind==Diagnosis.Resume.RECEIPT){
      String stamp=f.resultTime();
-     hits=stamp==null?0:stamp.equals(lastStamp)?hits+1:1;lastStamp=stamp;
+     hits=!freshReceipt(stamp)?0:stamp.equals(lastStamp)?hits+1:1;lastStamp=stamp;
     }else{
      check(f.find(ok)==null&&f.resultTime()==null,"已有成功页面，停止恢复");
      boolean ready=f.pageReady();
@@ -843,7 +936,7 @@ public class Flow extends AccessibilityService {
    return;
   }
   markStage(mode==8?"进度测试":"准备");recoveryUsed=false;mockStarted=false;ticket=cycle;
-  learned.clear();calibrated=0;
+  learned.clear();calibrated=0;priorReceipt=null;submittedAt=0;
   runningMonitor=monitor=(mode==0||mode==6||mode==8||mode==9||mode==Observation.MODE)?new Monitor(this,mode):null;
   new Thread(()->{
    trace=new StringBuilder();last=SystemClock.elapsedRealtime();boolean success=false,ownsLocation=true;
@@ -887,7 +980,7 @@ public class Flow extends AccessibilityService {
        pkg=resolve("得力e+");
        step("仅核对成功页面，不重复提交");
        String stamp=resultTime();
-       check(stamp!=null,"未看到成功时间，继续等待核对");
+       check(SafetyRule.receiptInWindow(cycle.sentAt,System.currentTimeMillis(),stamp),"未确认本轮成功时间，继续等待核对");
        Retry.confirm(this,cycle);step("已核对打卡成功 · "+stamp);
       }else{
         stage("内置模拟定位");

@@ -214,14 +214,14 @@ public class Main extends Activity {
   ImageView icon=new ImageView(this);icon.setImageResource(resource);icon.setColorFilter(tint);
   icon.setBackground(shape(fill,15));int pad=dp(10);icon.setPadding(pad,pad,pad,pad);return icon;
  }
- void shortcut(LinearLayout parent,int resource,String label,int tint,int fill,Runnable action){
+ LinearLayout shortcut(LinearLayout parent,int resource,String label,int tint,int fill,Runnable action){
   LinearLayout item=stack(false);item.setGravity(Gravity.CENTER_HORIZONTAL);
   ImageView mark=symbol(resource,dark?tint:-1,dark?0:tint);
   int inset=dp(6);mark.setPadding(inset,inset,inset,inset);mark.setBackground(shape(dark?fill:tint,10));
   item.addView(mark,dp(34),dp(34));gap(item,4);
   TextView name=txt(label,14,ink,true);name.setGravity(Gravity.CENTER);item.addView(name);
   item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x2283560f),null,shape(-1,14)));
-  item.setContentDescription(label);item.setOnClickListener(v->action.run());flex(parent,item);
+  item.setContentDescription(label);item.setOnClickListener(v->action.run());flex(parent,item);return item;
  }
  void dashboard(long next,long once,long trial){
   boolean testing=trial>0&&trial<next;
@@ -261,19 +261,13 @@ public class Main extends Activity {
   quick.setPadding(dp(10),dp(12),dp(10),dp(8));
   shortcut(actions,R.drawable.add_task,"添加任务",blue,pale,()->editor(-1));
   boolean on=MockLocation.manual();
-  LinearLayout location=stack(false);location.setGravity(Gravity.CENTER_HORIZONTAL);
-  Switch control=new Switch(this);control.setChecked(on);control.setEnabled(false);control.setClickable(false);control.setFocusable(false);
-  control.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-  control.setTrackTintList(android.content.res.ColorStateList.valueOf(on?(dark?0xff236e60:0xff158574):(dark?0xff505662:0xffb2aa9c)));
-  control.setThumbTintList(android.content.res.ColorStateList.valueOf(on?0xffd5fff1:dark?0xffc0c5cf:0xfffffbef));
-  location.addView(control,-2,dp(34));gap(location,4);
-  location.addView(txt(on?"虚拟定位 · 开":"虚拟定位 · 关",13,on?green:ink,true));
-  location.setContentDescription(on?"关闭虚拟定位":"开启虚拟定位");
-  location.setOnClickListener(v->{
+  int pinColor=on?(dark?0xff63df97:0xff168246):(dark?0xffff8c90:0xffc63845);
+  int pinFill=on?0xff143b28:0xff461e27;
+  LinearLayout location=shortcut(actions,on?R.drawable.pin_on:R.drawable.pin_off,"虚拟定位",pinColor,pinFill,()->{
    if(MockLocation.manual())LocationSwitch.stop(this);
    else locationDialog(true);
   });
-  flex(actions,location);
+  location.setContentDescription(on?"虚拟定位已开启，点击关闭":"虚拟定位已关闭，点击开启");
   shortcut(actions,R.drawable.run_menu,"手动运行",dark?0xffb5a5ee:0xff6544b8,dark?0xff312a49:0xffeee9ff,this::runMenu);
   quick.addView(actions);
   if(on){
@@ -558,8 +552,8 @@ public class Main extends Activity {
   if(i==12){Preflight.probe(this);return;}
   String[] items={"立即运行","倒计时","试运行至打卡页面，不提交","测试亮屏","测试解锁",null,"打开得力e+","测试熄屏","测试通知",null,"测试运行进度（10 秒）","定时自检"};
 
-   if(i==0)new AlertDialog.Builder(this).setMessage("将运行完整流程并尝试提交打卡。").setPositiveButton("立即运行",(dd,x)->start(this,0,"手动运行")).setNegativeButton("取消",null).show();
-   else if(i==1){EditText e=number("5");new AlertDialog.Builder(this).setTitle("倒计时 · 正式提交").setMessage("输入秒数，开始后将覆盖原倒计时。").setView(e).setPositiveButton("开始",(dd,x)->{
+   if(i==0)new AlertDialog.Builder(this).setMessage("将正式提交打卡。即使此前已成功，本次也会尝试再次打卡。").setPositiveButton("立即运行",(dd,x)->start(this,0,"手动运行")).setNegativeButton("取消",null).show();
+   else if(i==1){EditText e=number("5");new AlertDialog.Builder(this).setTitle("倒计时 · 正式提交").setMessage("输入秒数，开始后将覆盖原倒计时。到时会正式提交，允许重复打卡。").setView(e).setPositiveButton("开始",(dd,x)->{
     try{int s=Integer.parseInt(e.getText().toString());if(s<1||s>86400)throw new Exception();p(this).edit().putLong("once",System.currentTimeMillis()+s*1000L).commit();refresh(this,false);draw();}catch(Exception ex){toast("请输入 1–86400 秒");}
    }).setNegativeButton("取消",null).show();}
    else if(i==11)AlarmCheck.test(this);
@@ -674,6 +668,8 @@ public class Main extends Activity {
   shell.addView(head,-1,-2);
   ScrollView scroll=new ScrollView(this);scroll.addView(items);
   items.setPadding(dp(8),dp(18),dp(8),dp(8));
+  newsItem(items,R.drawable.ic_alarm,blue,pale,"允许再次签到","新任务遇到上次成功页时会尝试返回。提交后结果不明时只核对。");
+  gap(items,12);
   newsItem(items,R.drawable.ic_pin,dark?0xff7bcdba:0xff087764,dark?0xff193935:0xffdef7f0,
    "虚拟定位，一键开关","不跳转、不倒计时。会影响其他应用，用完请记得关闭。");
   gap(items,12);

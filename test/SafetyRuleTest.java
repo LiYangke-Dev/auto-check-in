@@ -1,6 +1,30 @@
 package com.autocheck.app;
 public class SafetyRuleTest {
  public static void main(String[] args){
+  for(int mode=0;mode<=12;mode++){
+   assert SafetyRule.canLeaveReceipt(mode,false,false,false)==(mode==0||mode==6);
+   assert !SafetyRule.canLeaveReceipt(mode,true,false,false);
+   assert !SafetyRule.canLeaveReceipt(mode,false,true,false);
+   assert !SafetyRule.canLeaveReceipt(mode,false,false,true);
+  }
+  for(String label:new String[]{"重新打卡","再次打卡","更新打卡","再打一次卡"})assert label.matches(SafetyRule.REPEAT_BUTTON);
+  for(String label:new String[]{"打卡成功","更新打卡记录","确定更新打卡？","重新定位","打卡失败"})assert !label.matches(SafetyRule.REPEAT_BUTTON);
+  assert !SafetyRule.newReceipt("01:15:30","1:15:30");
+  assert !SafetyRule.newReceipt("1:15:30","01:15:30");
+  assert SafetyRule.newReceipt("01:15:30","11:15:30");
+  assert SafetyRule.newReceipt("11:15:30","1:15:30");
+  assert !SafetyRule.newReceipt(null,"24:05:30");
+  assert !SafetyRule.newReceipt("01:15:30",null);
+  java.util.Calendar sent=java.util.Calendar.getInstance();
+  sent.clear();sent.set(2026,0,2,23,59,58);
+  long at=sent.getTimeInMillis()+650;
+  assert SafetyRule.receiptInWindow(at,at+5000,"23:59:58");
+  assert SafetyRule.receiptInWindow(at,at+5000,"0:00:02");
+  assert !SafetyRule.receiptInWindow(at,at+5000,"23:59:57");
+  assert !SafetyRule.receiptInWindow(at,at+5000,"00:01:00");
+  assert !SafetyRule.receiptInWindow(at,at-1,"23:59:58");
+  assert SafetyRule.receiptInWindow(0,at,"08:20:00");
+  assert !SafetyRule.receiptInWindow(0,at,null);
   for(String msg:new String[]{"您登录的账号已失效，请重新登录","请先登录","登录过期","验证码登录"})assert msg.matches(SafetyRule.LOGIN);
   for(String msg:new String[]{"权限申请","立即更新","发现新版本","允许"})assert msg.matches(SafetyRule.DIALOG);
   for(String msg:new String[]{"未知页面","登录","允许","重新定位","打卡成功"})assert !msg.matches(SafetyRule.LAUNCH);

@@ -33,6 +33,13 @@ $generated='package com.autocheck.app; final class AppVersion { static final Str
 Set-Content -LiteralPath out\AppVersion.java -Encoding Ascii -Value $generated
 javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$jar;$bt\core-lambda-stubs.jar" -d out\classes $files out\com\autocheck\app\R.java out\AppVersion.java
 Verify-Step
+# Test doubles are only on the host JVM classpath. Never package them in classes.dex.
+$replay=(Get-ChildItem "$PSScriptRoot\test\replay" -Recurse -Filter *.java).FullName
+New-Item -ItemType Directory out\replay | Out-Null
+javac -encoding UTF-8 -cp "out\classes;$jar" -d out\replay $replay
+Verify-Step
+java -ea -cp "out\replay;out\classes;$jar" com.autocheck.app.ReceiptReplay
+Verify-Step
 jar cf out\code.jar -C out\classes .
 Verify-Step
 java -cp "$bt\lib\d8.jar" com.android.tools.r8.D8 --min-api 28 --lib $jar --output out out\code.jar

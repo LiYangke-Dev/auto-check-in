@@ -13,13 +13,13 @@ public class Retry extends BroadcastReceiver {
  static volatile Ticket running;
  static class Ticket {
   final String id,title,kind,target;
-  final long end;
+  final long end,sentAt;
   final boolean verify;
   volatile boolean stopped,confirmed;
   volatile String alert;
   Ticket(String id,JSONObject j){
    kind=j.optString("kind",RunType.ORIGINAL);target=j.optString("package","");
-   this.id=id;end=j.optLong("end");verify=j.optBoolean("sent");
+   this.id=id;end=j.optLong("end");verify=j.optBoolean("sent");sentAt=j.optLong("sentAt",0);
    title=j.optString("name")+" · 第 "+j.optInt("count")+" 次";
   }
   void guard()throws InterruptedException{
@@ -137,6 +137,7 @@ public class Retry extends BroadcastReceiver {
    t.guard();JSONObject j=get(c,t.id);
    if(j==null)throw new InterruptedException("本轮已取消");
    put(j,key,true);
+   if("sent".equals(key))put(j,"sentAt",System.currentTimeMillis());
    if(!saveJob(c,t.id,j))throw new Exception("无法保存进度，停止本次操作");
   }
  }
