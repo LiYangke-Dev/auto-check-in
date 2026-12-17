@@ -17,7 +17,14 @@ public class UnlockRuleTest {
   assert UnlockRule.patternInTime(0)&&UnlockRule.patternInTime(2999);
   assert UnlockRule.patternInTime(4999)&&!UnlockRule.patternInTime(5000)&&!UnlockRule.patternInTime(60300);
   assert UnlockRule.settled(600,true,true,true);
-  assert !UnlockRule.settled(599,true,true,true)&&!UnlockRule.settled(3000,true,true,true);
+  assert !UnlockRule.settled(599,true,true,true)&&UnlockRule.settled(3000,true,true,true);
+  assert !UnlockRule.settled(5000,true,true,true);
+  UnlockRule.HomeSamples home=new UnlockRule.HomeSamples();
+  assert !home.sample(700,false)&&!home.sample(1100,true)&&home.sample(1260,true);
+  assert !home.sample(1420,false)&&!home.sample(1580,true);
+  assert !home.sample(3500,true)&&home.sample(3660,true);
+  assert !home.sample(4800,true)&&!home.sample(5000,true);
+  assert !home.sample(5100,true);
   assert !UnlockRule.settled(700,false,true,true)&&!UnlockRule.settled(700,true,false,true);
   assert !UnlockRule.settled(700,true,true,false);
   equal(UnlockRule.pattern("1236"),"1236");

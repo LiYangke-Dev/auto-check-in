@@ -58,7 +58,7 @@ final class Diagnosis {
    String s=timed?m.group(2):line;
    String info=timed&&s.startsWith("页面检查")?safePage(s):"";
    if(timed&&TIMING.matcher(s).matches())info=s;
-   if(timed&&(s.equals("锁屏状态未稳定")||s.equals("等待图案控件超时")))info=s;
+   if(timed&&(s.equals("等待锁屏首页控件")||s.equals("锁屏上滑手势完成")||s.equals("锁屏状态未稳定")||s.equals("等待图案控件超时")))info=s;
    if(!info.isEmpty())out.append("  ").append(info).append('\n');
    else for(String key:STEPS)if(s.contains(key)){
     out.append(timed?"  +"+Integer.parseInt(m.group(1))+"ms ":"  ").append(key).append('\n');break;

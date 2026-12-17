@@ -669,7 +669,7 @@ public class Main extends Activity {
   shell.addView(head,-1,-2);
   ScrollView scroll=new ScrollView(this);scroll.addView(items);
   items.setPadding(dp(8),dp(18),dp(8),dp(8));
-  newsItem(items,R.drawable.ic_alarm,blue,pale,"亮屏后再上滑","等待系统锁屏窗口就绪。已显示图案页时跳过上滑。");
+  newsItem(items,R.drawable.ic_alarm,blue,pale,"等待锁屏首页加载","亮屏后最多等待 5 秒，连续两次识别到锁屏首页才上滑一次。已显示图案页时跳过上滑。");
   gap(items,12);
   newsItem(items,R.drawable.theme_moon,dark?0xffb5a5ee:0xff6544b8,dark?0xff312a49:0xffeee9ff,
    "检测九宫格，不输入图案","在设置的「设备与流程测试」中选择「亮屏与解锁」，可单独检测图案锁屏页。");

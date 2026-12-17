@@ -8,6 +8,9 @@ public class DiagnosisTest {
   assert summary(prefix+timing).contains(timing);
   assert !summary(prefix+timing+" sensitive").contains("60300");
   assert !summary(prefix+"前台耗时 · sensitive · 12 ms").contains("sensitive");
+  assert summary(prefix+"等待锁屏首页控件").contains("等待锁屏首页控件");
+  assert !summary(prefix+"等待锁屏首页控件 私密内容").contains("私密内容");
+  assert summary(prefix+"锁屏上滑手势完成").contains("锁屏上滑手势完成");
   assert summary(prefix+"锁屏状态未稳定").contains("锁屏状态未稳定");
   assert summary(prefix+"等待图案控件超时").contains("等待图案控件超时");
   assert accessIssue(true,true).isEmpty();

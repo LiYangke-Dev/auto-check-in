@@ -1,8 +1,18 @@
 package com.autocheck.app;
 final class UnlockRule {
  static final long PATTERN_WAIT_MS=5000;
+ static final long HOME_WAIT_MS=5000;
+ static final class HomeSamples {
+  private long last=-1;
+  boolean sample(long elapsed,boolean visible){
+   boolean ready=visible&&elapsed>=600&&elapsed<HOME_WAIT_MS;
+   boolean stable=ready&&last>=0&&elapsed>last&&elapsed-last<=800;
+   last=ready?elapsed:-1;
+   return stable;
+  }
+ }
  static boolean settled(long elapsed,boolean locked,boolean screenOn,boolean systemWindow){
-  return elapsed>=600&&elapsed<3000&&locked&&screenOn&&systemWindow;
+  return elapsed>=600&&elapsed<HOME_WAIT_MS&&locked&&screenOn&&systemWindow;
  }
  enum LockState { LOCKED, OPEN, UNSTABLE }
  static final class LockSamples {

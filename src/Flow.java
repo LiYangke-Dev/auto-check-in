@@ -304,22 +304,34 @@ public class Flow extends AccessibilityService {
  }
  void preparePatternPage(KeyguardManager k,int style)throws Exception{
   long start=SystemClock.elapsedRealtime();
+  UnlockRule.HomeSamples home=new UnlockRule.HomeSamples();
+  boolean observed=false;
   while(true){
    checkpoint();
    boolean locked=k.isKeyguardLocked()&&k.isDeviceLocked();
    boolean on=DisplayWake.on(this),system=front(getRootInActiveWindow());
    long elapsed=SystemClock.elapsedRealtime()-start;
-   check(elapsed<3000,"亮屏后系统锁屏窗口未就绪，未上滑");
-   if(UnlockRule.settled(elapsed,locked,on,system))break;
-   pause(120);
+   check(elapsed<UnlockRule.HOME_WAIT_MS,observed?"未识别系统锁屏首页，未上滑":"亮屏后系统锁屏窗口未就绪，未上滑");
+   if(!UnlockRule.settled(elapsed,locked,on,system)){
+    home.sample(elapsed,false);
+    pause(120);continue;
+   }
+   checkCredentialPage();
+   if(patternView()!=null||patternHint()){step("已在图案页，跳过上滑");return;}
+   check(digit('0')==null||digit('8')==null,"当前为数字键盘，停止图案检测");
+   // 系统窗口可能先于锁屏首页控件出现。只重复观察，不重复滑动。
+   boolean visible=Controls.find(this,"(?i).*(?:上滑解锁|向上滑动|上滑打开|Swipe up).*","keyguard_status_view","keyguard_clock_container","keyguard_bottom_area","keyguard_indication_text","keyguard_clock_view","keyguard_status_bar")!=null;
+   if(!observed&&!visible)step("等待锁屏首页控件");
+   observed=true;
+   if(home.sample(SystemClock.elapsedRealtime()-start,visible))break;
+   pause(160);
   }
   checkCredentialPage();
   if(patternView()!=null||patternHint()){step("已在图案页，跳过上滑");return;}
   check(digit('0')==null||digit('8')==null,"当前为数字键盘，停止图案检测");
-  check(Controls.find(this,"(?i).*(?:上滑解锁|向上滑动|上滑打开|Swipe up).*","keyguard_status_view","keyguard_clock_container","keyguard_bottom_area","keyguard_indication_text","keyguard_clock_view","keyguard_status_bar")!=null,
-   "未识别系统锁屏首页，未上滑");
   requireTarget();
-  check(k.isKeyguardLocked()&&k.isDeviceLocked()&&DisplayWake.on(this),"锁屏状态已变化");
+  check(k.isKeyguardLocked()&&k.isDeviceLocked()&&DisplayWake.on(this)&&front(getRootInActiveWindow()),"锁屏状态已变化");
+  check(SystemClock.elapsedRealtime()-start<UnlockRule.HOME_WAIT_MS,"锁屏首页确认超时，未上滑");
   gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);
   step("锁屏上滑手势完成");
   pause(1300);
