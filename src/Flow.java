@@ -302,6 +302,11 @@ public class Flow extends AccessibilityService {
  boolean patternHint(){
   return find("(?i).*(?:绘制图案|解锁图案|绘制解锁图形|绘制图形|Draw pattern).*")!=null;
  }
+ void swipeLockScreen(int style,boolean slideOnly)throws Exception{
+  int x=UnlockRule.swipeX(w);
+  if(slideOnly&&style==2)gesture(x,h*88/100,h*8/100,270);
+  else gesture(x,h*85/100,h*(style==2?12:style==3?46:25)/100,400);
+ }
  void preparePatternPage(KeyguardManager k,int style)throws Exception{
   long start=SystemClock.elapsedRealtime();
   UnlockRule.HomeSamples home=new UnlockRule.HomeSamples();
@@ -332,7 +337,7 @@ public class Flow extends AccessibilityService {
   requireTarget();
   check(k.isKeyguardLocked()&&k.isDeviceLocked()&&DisplayWake.on(this)&&front(getRootInActiveWindow()),"锁屏状态已变化");
   check(SystemClock.elapsedRealtime()-start<UnlockRule.HOME_WAIT_MS,"锁屏首页确认超时，未上滑");
-  gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);
+  swipeLockScreen(style,false);
   step("锁屏上滑手势完成");
   pause(1300);
  }
@@ -436,8 +441,7 @@ public class Flow extends AccessibilityService {
    check(SafetyRule.canSlide(k.isKeyguardLocked(),k.isKeyguardSecure(),k.isDeviceLocked(),
      DisplayWake.on(this),front(getRootInActiveWindow())),"未确认无密码系统锁屏，已停止滑动");
    step(attempt==0?"滑动解锁":"仍在无密码锁屏，尝试备用上滑");
-   if(style==2)gesture(w/2,h*88/100,h*8/100,270);
-   else gesture(w/2,h*85/100,h*(style==3?46:25)/100,400);
+   swipeLockScreen(style,true);
    // 首滑常被刚亮屏的锁屏吞掉；首滑后只等约 0.9 秒就发备用上滑，备用后仍等 2.1 秒确认。
    for(int i=0;i<SafetyRule.swipeSettle(attempt)&&(k.isKeyguardLocked()||k.isDeviceLocked());i++)pause(150);
    if(!k.isKeyguardLocked()&&!k.isDeviceLocked()){
@@ -467,7 +471,7 @@ public class Flow extends AccessibilityService {
    boolean swiped=false;
    if(pattern)preparePatternPage(k,style);
    else if(k.isKeyguardLocked()&&(digit('0')==null||digit('8')==null)){
-    gesture(w/2,h*85/100,h*(style==2?12:style==3?46:25)/100,400);swiped=true;pause(1300);
+    swipeLockScreen(style,false);swiped=true;pause(1300);
    }
    if(pattern){
     if(stablePatternLock(k))drawPattern(k);
@@ -477,7 +481,7 @@ public class Flow extends AccessibilityService {
     check("pin".equals(mode),"解锁方式不可用，请重新选择");
     if(choice==0&&swiped&&digit('0')==null&&digit('8')==null&&front(getRootInActiveWindow())){
      style=style==2?1:2;
-     gesture(w/2,h*85/100,h*(style==2?12:25)/100,400);pause(1300);
+     swipeLockScreen(style,false);pause(1300);
      if(!k.isKeyguardLocked()&&!k.isDeviceLocked())return;
     }
     String pin=Vault.get(this);

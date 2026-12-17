@@ -3,6 +3,11 @@ public class UnlockRuleTest {
  static void equal(String a,String b){if(!a.equals(b))throw new AssertionError();}
  static void invalid(String a){try{UnlockRule.pattern(a);}catch(IllegalArgumentException expected){return;}throw new AssertionError();}
  public static void main(String[] args){
+  assert UnlockRule.swipeX(1200)==360;
+  assert UnlockRule.swipeX(720)==216;
+  assert UnlockRule.swipeX(1080)==324;
+  assert UnlockRule.swipeX(1440)==432;
+  assert UnlockRule.swipeX(1081)==324;
   assert UnlockRule.state(true,false)==UnlockRule.LockState.UNSTABLE;
   assert UnlockRule.state(false,true)==UnlockRule.LockState.UNSTABLE;
   assert UnlockRule.state(true,true)==UnlockRule.LockState.LOCKED;

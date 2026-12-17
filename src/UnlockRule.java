@@ -1,5 +1,7 @@
 package com.autocheck.app;
 final class UnlockRule {
+ // 上滑路径偏左，减少与屏幕下方中央指纹区域重叠。
+ static int swipeX(int width){return width*3/10;}
  static final long PATTERN_WAIT_MS=5000;
  static final long HOME_WAIT_MS=5000;
  static final class HomeSamples {
