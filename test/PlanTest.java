@@ -5,6 +5,10 @@ public class PlanTest {
  public static void main(String[] args)throws Exception{
   TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
   SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd HH:mm");
+  assert Plan.nextAlarm(5000,4000,3000)==4000;
+  assert Plan.nextAlarm(5000,6000,3000)==5000;
+  assert Plan.nextAlarm(5000,0,3000)==5000;
+  assert Plan.nextAlarm(5000,3000,3000)==5000;
   long morning=f.parse("2026-12-11 08:00").getTime();
   long check=Plan.backup(morning),deadline=Plan.cutoff(morning,482);
   assert check==morning+30000&&Plan.backup(Long.MAX_VALUE)==Long.MAX_VALUE;

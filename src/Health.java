@@ -35,9 +35,7 @@ final class Health {
   boolean[] aok=m.checks();
   for(int i=0;i<aok.length;i++)item(aok[i],m.names[i],i==0?Access.status(m):aok[i]?"已开启":"待设置");
   item(!p(m).getBoolean("unlockBlocked",false),"解锁方式",UnlockSettings.summary(m));
-  item(SetupCheck.passed(m,"unlock"),"实测解锁",SetupCheck.result(m,"unlock"));
-  item(SetupCheck.passed(m,"chain"),"连贯试运行",SetupCheck.result(m,"chain"));
-  item(SetupCheck.passed(m,"alarm"),"定时自检",SetupCheck.result(m,"alarm"));
+  form.addView(m.txt("可选测试  ·  解锁 "+SetupCheck.result(m,"unlock")+"\n试运行 "+SetupCheck.result(m,"chain")+"\n闹钟 "+SetupCheck.result(m,"alarm"),13,m.muted,false));
   ConnectivityManager cm=m.getSystemService(ConnectivityManager.class);
   NetworkCapabilities n=cm.getNetworkCapabilities(cm.getActiveNetwork());
   boolean online=n!=null&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);

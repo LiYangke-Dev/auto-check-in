@@ -38,14 +38,24 @@ public class Timer extends BroadcastReceiver {
  }
  // 备用广播和服务重连只检查当前仍启用的计划，不根据旧广播重建任务。
  static synchronized void recover(Context c){
-  long now=System.currentTimeMillis();
+  long now=System.currentTimeMillis(),first=Long.MAX_VALUE;
   JSONArray tasks=list(c,"tasks");
   for(int i=0;i<tasks.length();i++){
    JSONObject j=tasks.optJSONObject(i);
-   if(j!=null&&Plan.due(j.optBoolean("on"),j.optLong("next"),now)){
+   if(j==null||!j.optBoolean("on"))continue;
+   long next=j.optLong("next");
+   if(next<=0||Plan.due(j.optBoolean("on"),next,now)){
     refresh(c,false,true);
     return;
    }
+   first=Math.min(first,next);
+  }
+  // 重启后系统可能先绑定无障碍，再送达开机广播。复用同一组 PendingIntent。
+  long once=p(c).getLong("once",0);
+  if(first!=Long.MAX_VALUE){
+   if(once==0||once>now||now-once>=60000)set(c,Plan.nextAlarm(first,once,now));
+   backup(c,first);
+   Protection.schedule(c,first);
   }
   if(!Retry.ids(c).isEmpty())Retry.pump(c);
  }
@@ -126,20 +136,25 @@ public class Timer extends BroadcastReceiver {
    p(c).edit().remove("once").commit();
    if(now-once<60000){title="倒计时";run=!dueTargets.contains(RunType.ORIGINAL);}
    else log(c,"倒计时 · 已过期","延迟超过一分钟",false);
-  }else if(once>now)first=Math.min(first,once);
+  }else first=Plan.nextAlarm(first,once,now);
   set(c,first);
   if(run)start(c,0,title);
   Retry.pump(c);
   backup(c,firstTask);
+  Protection.schedule(c,firstTask);
  }
  public void onReceive(Context c,Intent i){
-  if("check_plan".equals(i.getAction())){recover(c);return;}
-  if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())&&p(c).getLong("trialDue",0)>0)
-   new Trial().onReceive(c,i);
+  if(Protection.ACTION.equals(i.getAction())){Protection.inspect(c,i.getLongExtra("due",0),goAsync());return;}
+  if("check_plan".equals(i.getAction())){Report.event(c,23);recover(c);return;}
+  if("tick".equals(i.getAction()))Report.event(c,22);
+  if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){
+   Report.event(c,20);
+   if(p(c).getLong("trialDue",0)>0)new Trial().onReceive(c,i);
+  }
   refresh(c,Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()));}
  static void start(Context c,int mode,String title){
   Context app=c.getApplicationContext();
-  Flow f=Flow.active;
+  Flow f=Access.live();
   if(f!=null){f.runTask(mode,title);return;}
   if(!Access.enabled(app)){Access.fail(app,mode,title);return;}
   Access.await(app,mode,title);

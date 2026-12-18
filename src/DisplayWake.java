@@ -57,7 +57,7 @@ final class DisplayWake {
     try{c.startActivity(new Intent(c,WakeScreen.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
     catch(RuntimeException ex){log.write("系统未允许打开亮屏页");}
     ok=stable(c,wait,14);
-    if(ok)wait.pause(1300);
+    if(ok){wait.pause(1300);ok=on(c);}
    }
    if(!ok&&mode==2){
     log.write("亮屏页未生效，尝试全屏通知");

@@ -87,6 +87,7 @@ public class Retry extends BroadcastReceiver {
    }
   }
   Timer.recover(c);
+  Report.event(c,21);
  }
  static synchronized void pump(Context c){
   if(Looper.myLooper()!=Looper.getMainLooper()){main.post(()->pump(c));return;}
@@ -108,7 +109,7 @@ public class Retry extends BroadcastReceiver {
    wake=Math.min(wake,end);
    if(own)continue;
    if(action==RetryPlan.Action.WAIT){wake=Math.min(wake,next>now?next:now+3000);continue;}
-   Flow f=Flow.active;
+   Flow f=Access.live();
    if(f==null){
     boolean enabled=Access.enabled(c);
     long since=j.optLong("waitingAccess",now);

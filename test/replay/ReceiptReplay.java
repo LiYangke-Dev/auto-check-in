@@ -8,20 +8,23 @@ final class Monitor {
  void check()throws InterruptedException{if(cancelled)throw new InterruptedException();}
 }
 public class ReceiptReplay extends Flow {
- enum Page { OLD, MAP, REPEAT, RELOCATE, BOTH, BLOCKED, STUCK, NEW, UNCHANGED, STALE, KEEP, LATE, FOREIGN }
- Page page;
+ enum Page { UNKNOWN_RANGE, SLOW_REFRESH, SLOW_RANGE, STILL_OUTSIDE, STUCK_REFRESH, OLD, MAP, REPEAT, RELOCATE, BOTH, BLOCKED, STUCK, NEW, UNCHANGED, STALE, KEEP, LATE, FOREIGN, LOGIN }
+ Page page,initial;
+ long blockedAt;
  AccessibilityNodeInfo root;
  int backs,submits,relocations;
  boolean stuck,unchanged,stale,keep,late;
  ReceiptReplay(Page initial){
+  this.initial=initial;
   active=this;pkg=Preflight.DELI;monitor=new Monitor();
   stuck=initial==Page.STUCK;unchanged=initial==Page.UNCHANGED;
   stale=initial==Page.STALE;keep=initial==Page.KEEP;late=initial==Page.LATE;
-  display(initial);
+  display(initial==Page.UNKNOWN_RANGE||initial==Page.SLOW_REFRESH||initial==Page.SLOW_RANGE||initial==Page.STILL_OUTSIDE||initial==Page.STUCK_REFRESH?Page.OLD:initial);
  }
  void display(Page next){
   page=next;
   root=new AccessibilityNodeInfo("",null,null);
+  if(next==Page.LOGIN)root.add("登录已失效",null,null);
   if(next!=Page.MAP&&next!=Page.RELOCATE&&next!=Page.BLOCKED){
    root.add("上班打卡成功","tv_status",null);
    root.add(next==Page.NEW?(stale?"05:11:22":"08:05:07"):"02:11:22","tv_time",null);
@@ -45,6 +48,8 @@ public class ReceiptReplay extends Flow {
    root=new AccessibilityNodeInfo("",null,null){
     @Override public CharSequence getPackageName(){return "other.app";}
    };
+  }else if(initial!=Page.OLD&&initial!=Page.STUCK&&page==Page.OLD){
+   display(Page.BLOCKED);blockedAt=SystemClock.now;
   }else if(!stuck)display(Page.RELOCATE);
   return true;
  }
@@ -53,6 +58,13 @@ public class ReceiptReplay extends Flow {
  @Override String homePackage(){return "example.home";}
  @Override void pause(int delay)throws Exception{
   checkpoint();SystemClock.now+=delay;
+  if(page==Page.BLOCKED&&SystemClock.now-blockedAt>=6000){
+   if(initial==Page.UNKNOWN_RANGE)display(Page.MAP);
+   if(initial==Page.SLOW_REFRESH)display(Page.RELOCATE);
+   if(initial==Page.SLOW_RANGE){display(Page.MAP);root.add("已在打卡范围内",null,null);}
+   if(initial==Page.STUCK_REFRESH&&relocations==0&&find("重新定位")==null)
+    root.add("重新定位","tv_map_check_in",()->relocations++);
+  }
   if(late&&submits==1&&delay==200)display(Page.NEW);
  }
  @Override long wallNow(){
@@ -73,6 +85,9 @@ public class ReceiptReplay extends Flow {
   if(failure==null&&mode==0)assert f.page==Page.NEW;
  }
  public static void main(String[] args)throws Exception{
+  PatternReplay.scenarios();
+  replay(Page.LOGIN,0,0,0,0,"登录失效");
+  replay(Page.LOGIN,6,0,0,0,"登录失效");
   replay(Page.OLD,0,1,1,1,null);
   replay(Page.OLD,6,1,1,0,null);
   replay(Page.REPEAT,0,0,0,1,null);
@@ -86,6 +101,12 @@ public class ReceiptReplay extends Flow {
   replay(Page.KEEP,0,0,1,1,null);
   replay(Page.STALE,0,0,0,1,"未看到成功页");
   replay(Page.LATE,0,0,0,1,null);
+  replay(Page.SLOW_REFRESH,0,1,1,1,null);
+  replay(Page.SLOW_REFRESH,6,1,1,0,null);
+  replay(Page.SLOW_RANGE,0,1,0,1,null);
+  replay(Page.UNKNOWN_RANGE,0,1,0,0,"未稳定就绪");
+  replay(Page.STILL_OUTSIDE,0,1,0,0,"超出打卡范围");
+  replay(Page.STUCK_REFRESH,0,1,1,0,"超出打卡范围");
   replay(Page.FOREIGN,0,1,0,0,"前台应用已变化");
  }
 }

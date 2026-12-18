@@ -1,6 +1,9 @@
 package com.autocheck.app;
 import java.util.*;
 class Plan {
+ static long nextAlarm(long firstTask,long once,long now){
+  return once>now?Math.min(firstTask,once):firstTask;
+ }
  static long backup(long first){
   return first==Long.MAX_VALUE?Long.MAX_VALUE:first+30000L;
  }

@@ -10,6 +10,9 @@ public class DiagnosisTest {
   assert !summary(prefix+"前台耗时 · sensitive · 12 ms").contains("sensitive");
   assert summary(prefix+"等待锁屏首页控件").contains("等待锁屏首页控件");
   assert !summary(prefix+"等待锁屏首页控件 私密内容").contains("私密内容");
+  assert summary(prefix+"锁屏换侧上滑完成").contains("锁屏换侧上滑完成");
+  assert summary(prefix+"已确认图案页").contains("已确认图案页");
+  assert !summary(prefix+"已确认图案页 sensitive").contains("sensitive");
   assert summary(prefix+"锁屏上滑手势完成").contains("锁屏上滑手势完成");
   assert summary(prefix+"锁屏状态未稳定").contains("锁屏状态未稳定");
   assert summary(prefix+"等待图案控件超时").contains("等待图案控件超时");
@@ -42,6 +45,8 @@ public class DiagnosisTest {
   }
   assert stageEvent(-1)==-1&&stageEvent(99)==-1;
   assert event(18).contains("控件");
+  assert event(20).contains("开机")&&event(21).contains("核对计划");
+  assert event(22).contains("主闹钟")&&event(23).contains("备用检查");
   assert stageEvent(5)==19&&event(19).contains("内置模拟定位");
   String sample="12:10:12  +321 ms  阶段 · 得力e+定位确认 机密姓名 TEST_PHONE_000\n原因 · 服务已断开 密码 地址\n输入 123456\nhttps://secret";
   assert summary(sample).equals("  +321ms 得力e+定位确认\n  服务已断开\n");

@@ -2,6 +2,53 @@ package com.autocheck.app;
 final class UnlockRule {
  // 上滑路径偏左，减少与屏幕下方中央指纹区域重叠。
  static int swipeX(int width){return width*3/10;}
+ // 只存相对位置、手势样式和耗时。旧版没有记录时使用默认路径。
+ static final int[] PATHS={30,70,24,76,36,64};
+ static final class Routes {
+  final boolean[] blocked=new boolean[PATHS.length];
+  final int width,height;
+  Routes(int width,int height){this.width=width;this.height=height;}
+  void avoid(int left,int top,int right,int bottom){
+   if(right<=left||top>=bottom||top>height*89/100||bottom<height*60/100)return;
+   int margin=width/32;
+   for(int i=0;i<PATHS.length;i++){
+    int x=width*PATHS[i]/100;
+    if(x>=left-margin&&x<=right+margin)blocked[i]=true;
+   }
+  }
+  int choose(int preferred,int previous){
+   if(width<=0||height<=width)return 0;
+   int best=0;
+   for(int i=0;i<PATHS.length;i++){
+    int p=PATHS[i];
+    if(blocked[i]||previous!=0&&(previous<50)==(p<50))continue;
+    if(p==preferred)return p;
+    if(best==0)best=p;
+   }
+   return best;
+  }
+ }
+ static final class Learned {
+  final int percent,style,delay;
+  Learned(int percent,int style,int delay){this.percent=percent;this.style=style;this.delay=delay;}
+  String encode(String layout){return layout+"|"+percent+"|"+style+"|"+delay;}
+  static Learned read(String saved,String layout){
+   if(saved==null||!saved.startsWith(layout+"|"))return null;
+   String[] parts=saved.substring(layout.length()+1).split("[|]",-1);
+   if(parts.length!=3)return null;
+   try{
+    int x=Integer.parseInt(parts[0]),s=Integer.parseInt(parts[1]),d=Integer.parseInt(parts[2]);
+    for(int p:PATHS)if(x==p&&s>=1&&s<=3&&d>=0&&d<PATTERN_WAIT_MS)return new Learned(x,s,d);
+   }catch(NumberFormatException ignored){}
+   return null;
+  }
+ }
+ static int retryAfter(Learned learned){
+  return learned==null?2200:Math.max(1800,Math.min(4300,learned.delay+700));
+ }
+ static boolean retrySwipe(boolean automatic,int attempt,boolean first,boolean second,long gap){
+  return automatic&&attempt==0&&first&&second&&gap>=200&&gap<=800;
+ }
  static final long PATTERN_WAIT_MS=5000;
  static final long HOME_WAIT_MS=5000;
  static final class HomeSamples {

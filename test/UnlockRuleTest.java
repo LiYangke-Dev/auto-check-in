@@ -3,6 +3,34 @@ public class UnlockRuleTest {
  static void equal(String a,String b){if(!a.equals(b))throw new AssertionError();}
  static void invalid(String a){try{UnlockRule.pattern(a);}catch(IllegalArgumentException expected){return;}throw new AssertionError();}
  public static void main(String[] args){
+  UnlockRule.Routes paths=new UnlockRule.Routes(1200,2670);
+  assert paths.choose(0,0)==30&&paths.choose(70,0)==70;
+  paths.avoid(0,10,1200,130);
+  paths.avoid(480,1880,720,2260);
+  assert paths.choose(30,0)==30;
+  paths.avoid(290,1950,450,2300);
+  assert paths.choose(30,0)==70;
+  assert paths.choose(30,30)==70&&paths.choose(70,70)==0;
+  paths.avoid(600,1700,1200,2200);
+  assert paths.choose(30,0)==0;
+  assert new UnlockRule.Routes(2670,1200).choose(30,0)==0;
+  String profile="1200x2670:0:1";
+  String saved=new UnlockRule.Learned(70,2,1500).encode(profile);
+  assert UnlockRule.Learned.read("",profile)==null;
+  assert UnlockRule.Learned.read(saved,profile+"1")==null;
+  assert UnlockRule.Learned.read(saved,"1200x2670:2:1")==null;
+  assert UnlockRule.Learned.read(saved,"1080x2400:0:1")==null;
+  assert UnlockRule.Learned.read(profile+"|50|2|1500",profile)==null;
+  assert UnlockRule.Learned.read(profile+"|30|1|bad",profile)==null;
+  UnlockRule.Learned learned=UnlockRule.Learned.read(saved,profile);
+  assert learned.percent==70&&learned.style==2&&UnlockRule.retryAfter(learned)==2200;
+  assert UnlockRule.retryAfter(new UnlockRule.Learned(30,1,4900))==4300;
+  assert UnlockRule.retrySwipe(true,0,true,true,250);
+  assert !UnlockRule.retrySwipe(true,1,true,true,250);
+  assert !UnlockRule.retrySwipe(false,0,true,true,250);
+  assert !UnlockRule.retrySwipe(true,0,false,true,250);
+  assert !UnlockRule.retrySwipe(true,0,true,false,250);
+  assert !UnlockRule.retrySwipe(true,0,true,true,850);
   assert UnlockRule.swipeX(1200)==360;
   assert UnlockRule.swipeX(720)==216;
   assert UnlockRule.swipeX(1080)==324;

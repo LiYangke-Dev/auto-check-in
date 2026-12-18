@@ -8,7 +8,7 @@ final class Diagnosis {
   if(connected)return "";
   return DISCONNECTED+"。若持续未连接，请在系统无障碍设置中关闭再开启 AutoCheckIn，返回确认显示“已连接”。";
  }
- static final String[] EVENTS={"服务连接","服务重建","系统解绑","实例销毁","系统中断","开关关闭","等待恢复","恢复原服务","切换新服务","恢复超时","恢复核对通过","停止恢复","开关已开启","上轮在准备阶段中断","上轮在亮屏与解锁阶段中断","上轮在得力e+定位确认阶段中断","上轮在提交与结果确认阶段中断","上轮在进度测试阶段中断","控件兼容设置未生效","上轮在内置模拟定位阶段中断"};
+ static final String[] EVENTS={"服务连接","服务重建","系统解绑","实例销毁","系统中断","开关关闭","等待恢复","恢复原服务","切换新服务","恢复超时","恢复核对通过","停止恢复","开关已开启","上轮在准备阶段中断","上轮在亮屏与解锁阶段中断","上轮在得力e+定位确认阶段中断","上轮在提交与结果确认阶段中断","上轮在进度测试阶段中断","控件兼容设置未生效","上轮在内置模拟定位阶段中断","收到开机完成广播","服务连接后已核对计划","收到主闹钟广播","收到备用检查广播"};
  static final String[] STAGES={"准备","亮屏与解锁","得力e+定位确认","提交与结果确认","进度测试","内置模拟定位"};
  static int stage(String text){
   for(int i=0;i<STAGES.length;i++)if(STAGES[i].equals(text))return i;
@@ -58,7 +58,7 @@ final class Diagnosis {
    String s=timed?m.group(2):line;
    String info=timed&&s.startsWith("页面检查")?safePage(s):"";
    if(timed&&TIMING.matcher(s).matches())info=s;
-   if(timed&&(s.equals("等待锁屏首页控件")||s.equals("锁屏上滑手势完成")||s.equals("锁屏状态未稳定")||s.equals("等待图案控件超时")))info=s;
+   if(timed&&(s.equals("等待锁屏首页控件")||s.equals("锁屏上滑手势完成")||s.equals("锁屏换侧上滑完成")||s.equals("已确认图案页")||s.equals("未找到安全上滑位置，已停止")||s.equals("普通唤醒未亮屏，尝试亮屏页")||s.equals("亮屏页未生效，尝试全屏通知")||s.equals("锁屏状态未稳定")||s.equals("等待图案控件超时")))info=s;
    if(!info.isEmpty())out.append("  ").append(info).append('\n');
    else for(String key:STEPS)if(s.contains(key)){
     out.append(timed?"  +"+Integer.parseInt(m.group(1))+"ms ":"  ").append(key).append('\n');break;

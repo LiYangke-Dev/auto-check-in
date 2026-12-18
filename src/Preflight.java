@@ -21,7 +21,8 @@ final class Preflight {
  static final class Problems {
   final ArrayList<String> messages=new ArrayList<>();
   Fix first;
-  void add(Fix fix,String message){if(first==null)first=fix;messages.add(message);}
+  final java.util.EnumSet<Fix> seen=java.util.EnumSet.noneOf(Fix.class);
+  void add(Fix fix,String message){if(!seen.add(fix))return;if(first==null)first=fix;messages.add(message);}
  }
  static String issues(Context c){return String.join("\n",check(c).messages);}
  static Problems check(Context c){
@@ -29,10 +30,10 @@ final class Preflight {
   if(!Timer.p(c).getBoolean("privacy1",false))a.add(Fix.PRIVACY,"请先阅读隐私说明");
   String access=Access.issue(c);if(!access.isEmpty())a.add(Fix.ACCESS,access);
   if(MockLocation.pending(c)&&!MockLocation.running())a.add(Fix.MOCK,"上次定位未清理，请恢复模拟权限后重新打开本应用");
-  if(!MockLocation.hasTarget(c))a.add(Fix.TARGET,"请先保存目标位置");
   if(!MockLocation.mockAppAllowed(c))a.add(Fix.MOCK,"请将 AutoCheckIn 设为模拟位置信息应用");
   if(!MockLocation.locationEnabled(c))a.add(Fix.LOCATION,"请开启系统定位服务");
   if(!MockLocation.locationPermission(c))a.add(Fix.FINE,"请在应用权限中允许精确位置");
+  if(!MockLocation.hasTarget(c))a.add(Fix.TARGET,"请先保存目标位置");
   NotificationManager n=c.getSystemService(NotificationManager.class);
   NotificationChannel ch=n.getNotificationChannel("result");
   if(!n.areNotificationsEnabled()||ch==null||ch.getImportance()==0)a.add(Fix.NOTICE,"请开启执行结果通知");
@@ -43,16 +44,17 @@ final class Preflight {
   if(!mismatch.isEmpty())a.add(Fix.UNLOCK,mismatch);
   String mode=UnlockSettings.mode(c);
   if(("pin".equals(mode)||"pattern".equals(mode))&&!Timer.p(c).contains(mode))a.add(Fix.UNLOCK,"请重新保存解锁信息");
-  if(c.getPackageManager().getLaunchIntentForPackage(DELI)==null)a.add(Fix.CHECK,"未安装得力e+");
-  else if(!SafetyRule.fresh(System.currentTimeMillis(),Timer.p(c).getLong("loginChecked",0)))a.add(Fix.CHECK,"请在设置 → 任务执行 → 核验登录中确认得力e+登录状态");
+
   ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
   NetworkCapabilities net=cm.getNetworkCapabilities(cm.getActiveNetwork());
   if(net==null||!net.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))a.add(Fix.NETWORK,"系统尚未确认网络可用");
+  if(c.getPackageManager().getLaunchIntentForPackage(DELI)==null)a.add(Fix.CHECK,"未安装得力e+");
+  else if(!ProtectionRule.verifiedBefore(System.currentTimeMillis(),Timer.p(c).getLong("loginChecked",0)))a.add(Fix.CHECK,"请确认得力e+ 账号并核验登录");
   return a;
  }
  static String summary(Context c){
   String problems=issues(c);
-  return (problems.isEmpty()?"本机可检测条件已就绪":problems)+"\n"+lock(c)+"\n登录核验有效期 24 小时，运行时再次检查页面。\n地图网络 · "+
+  return (problems.isEmpty()?"本机可检测条件已就绪":problems)+"\n"+lock(c)+"\n首次核验后，运行时自动复查登录页面。\n地图网络 · "+
    (Timer.p(c).contains("tiles")?"上次底图"+(Timer.p(c).getBoolean("tiles",false)?"可用":"失败")+"，搜索"+(Timer.p(c).getBoolean("search",false)?"可用":"失败"):"未检测")+"。可使用手填或已存目标。";
  }
  static boolean request(String address){

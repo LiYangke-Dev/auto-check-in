@@ -23,7 +23,10 @@ public class Flow extends AccessibilityService {
  public void onAccessibilityEvent(AccessibilityEvent e){
   if(!retired&&e!=null&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
     &&android.text.TextUtils.equals(Preflight.DELI,e.getPackageName()))DeliState.windowSeen();
-  if(!retired&&active==null&&getServiceInfo()!=null)connected();
+  if(!retired&&active==null){
+   try{if(getServiceInfo()==null)return;}catch(RuntimeException unavailable){return;}
+   connected();
+  }
  }
  static boolean enhanced(Context c){return Timer.p(c).getBoolean("extraViews",false);}
  boolean reportedExtra(){
@@ -307,6 +310,108 @@ public class Flow extends AccessibilityService {
   if(slideOnly&&style==2)gesture(x,h*88/100,h*8/100,270);
   else gesture(x,h*85/100,h*(style==2?12:style==3?46:25)/100,400);
  }
+ static final String ROUTE="patternRouteV1";
+ static final String UNLOCK_PROMPT="(?i).*(?:上滑解锁|向上滑动解锁|上滑打开|向上滑动以解锁|Swipe up to unlock).*";
+ String layout()throws Exception{
+  Display display=getSystemService(WindowManager.class).getDefaultDisplay();
+  Point size=new Point();display.getRealSize(size);
+  check(size.x==w&&size.y==h&&w<h,"屏幕布局已变化，停止上滑");
+  return w+"x"+h+":"+display.getRotation()+":"+Build.FINGERPRINT.hashCode();
+ }
+ void avoidButtons(AccessibilityNodeInfo n,UnlockRule.Routes routes,int depth,int[] count)throws Exception{
+  if(n==null)return;
+  check(depth<=40&&++count[0]<=512,"锁屏控件过多，停止上滑");
+  if(count[0]%32==0)checkpoint();
+  if(Controls.usable(n,pkg)){
+   Rect r=box(n);
+   String id=String.valueOf(n.getViewIdResourceName()).toLowerCase(java.util.Locale.ROOT);
+   if(id.matches(".*(fingerprint|gxzw|udfps|shortcut|affordance|flashlight|camera_button).*")||
+      n.isClickable()&&r.height()<h/3)routes.avoid(r.left,r.top,r.right,r.bottom);
+  }
+  for(int i=0;i<n.getChildCount();i++)avoidButtons(n.getChild(i),routes,depth+1,count);
+ }
+ int safePath(int preferred,int previous)throws Exception{
+  UnlockRule.Routes routes=new UnlockRule.Routes(w,h);
+  for(AccessibilityWindowInfo window:getWindows()){
+   Rect r=new Rect();window.getBoundsInScreen(r);
+   if(r.height()<h/3)routes.avoid(r.left,r.top,r.right,r.bottom);
+  }
+  AccessibilityNodeInfo root=getRootInActiveWindow();
+  check(front(root),"锁屏首页已变化，停止上滑");
+  avoidButtons(root,routes,0,new int[1]);
+  return routes.choose(preferred,previous);
+ }
+ boolean explicitHome(KeyguardManager k)throws Exception{
+  checkpoint();
+  if(!k.isKeyguardLocked()||!k.isDeviceLocked()||!DisplayWake.on(this)||!front(getRootInActiveWindow()))return false;
+  checkCredentialPage();
+  return patternView()==null&&!patternHint()&&digit('0')==null&&digit('8')==null&&find(UNLOCK_PROMPT)!=null;
+ }
+ void patternSwipe(KeyguardManager k,int selected,long homeStart)throws Exception{
+  SharedPreferences prefs=Timer.p(this);
+  boolean auto=prefs.getInt("swipe",0)==0;
+  String layout=layout();
+  UnlockRule.Learned learned=auto?UnlockRule.Learned.read(prefs.getString(ROUTE,""),layout):null;
+  int style=learned==null?selected:learned.style;
+  int previous=0;
+  for(int attempt=0;attempt<2;attempt++){
+   int path=safePath(learned==null?30:learned.percent,previous);
+   if(path==0){step("未找到安全上滑位置，已停止");throw new Exception("未找到安全上滑位置，已停止");}
+   checkCredentialPage();
+   if(patternView()!=null||patternHint())return;
+   check(digit('0')==null&&digit('8')==null,"当前为数字键盘，停止上滑");
+   if(attempt==0)check(SystemClock.elapsedRealtime()-homeStart<UnlockRule.HOME_WAIT_MS,"锁屏首页确认超时，未上滑");
+   else if(!explicitHome(k)){
+    if(patternView()!=null||patternHint())return;
+    throw new Exception("锁屏首页已变化，取消备用上滑");
+   }
+   check(layout.equals(layout())&&front(getRootInActiveWindow())&&DisplayWake.on(this)
+    &&k.isKeyguardLocked()&&k.isDeviceLocked(),"锁屏状态已变化，停止上滑");
+   gesture(w*path/100,h*85/100,h*(style==2?12:style==3?46:25)/100,400);
+   step(attempt==0?"锁屏上滑手势完成":"锁屏换侧上滑完成");
+   long start=SystemClock.elapsedRealtime();
+   boolean mayRetry=auto&&attempt==0;
+   while(UnlockRule.patternInTime(SystemClock.elapsedRealtime()-start)){
+    checkpoint();
+    if(!k.isKeyguardLocked()&&!k.isDeviceLocked())return;
+    check(k.isKeyguardLocked()&&k.isDeviceLocked()&&DisplayWake.on(this),"锁屏状态已变化");
+    if(!front(getRootInActiveWindow())){mayRetry=false;pause(120);continue;}
+    checkCredentialPage();
+    AccessibilityNodeInfo node=patternView();
+    if(node!=null){
+     long delay=SystemClock.elapsedRealtime()-start;
+     check(UnlockRule.patternInTime(delay),"等待图案控件超时");
+     pause(300);
+     check(layout.equals(layout())&&k.isKeyguardLocked()&&k.isDeviceLocked()&&front(getRootInActiveWindow()),"锁屏状态已变化");
+     checkCredentialPage();
+     AccessibilityNodeInfo stable=patternView();
+     if(stable==null){mayRetry=false;continue;}
+     Rect bounds=box(stable);
+     if(auto&&bounds.width()>w/4&&bounds.height()>h/8&&new Rect(0,0,w,h).contains(bounds))
+      prefs.edit().putString(ROUTE,new UnlockRule.Learned(path,style,(int)delay).encode(layout)).apply();
+     step("已确认图案页");return;
+    }
+    if(patternHint())mayRetry=false;
+    if(mayRetry&&SystemClock.elapsedRealtime()-start>=UnlockRule.retryAfter(learned)){
+     mayRetry=false;
+     boolean first=explicitHome(k);
+     long sample=SystemClock.elapsedRealtime();
+     if(first){
+      pause(250);
+      boolean second=explicitHome(k);
+      long now=SystemClock.elapsedRealtime();
+      if(UnlockRule.patternInTime(now-start)&&UnlockRule.retrySwipe(auto,attempt,first,second,now-sample)){
+       previous=path;style=style==2?1:2;break;
+      }
+     }
+    }
+    pause(120);
+   }
+   if(previous==0||attempt==1)break;
+  }
+  step("等待图案控件超时");
+  throw new Exception("上滑后未确认图案页，未输入图案");
+ }
  void preparePatternPage(KeyguardManager k,int style)throws Exception{
   long start=SystemClock.elapsedRealtime();
   UnlockRule.HomeSamples home=new UnlockRule.HomeSamples();
@@ -337,9 +442,7 @@ public class Flow extends AccessibilityService {
   requireTarget();
   check(k.isKeyguardLocked()&&k.isDeviceLocked()&&DisplayWake.on(this)&&front(getRootInActiveWindow()),"锁屏状态已变化");
   check(SystemClock.elapsedRealtime()-start<UnlockRule.HOME_WAIT_MS,"锁屏首页确认超时，未上滑");
-  swipeLockScreen(style,false);
-  step("锁屏上滑手势完成");
-  pause(1300);
+  patternSwipe(k,style,start);
  }
  void probePatternPage()throws Exception{
   KeyguardManager k=getSystemService(KeyguardManager.class);
@@ -640,12 +743,12 @@ public class Flow extends AccessibilityService {
  }
  void prepare(int mode)throws Exception{
   launch("得力e+");
-  boolean returned=false;
+  LocationPass pass=new LocationPass();
   while(true){
-   try{location();readyLocation();return;}
+   try{location(pass);readyLocation(pass);return;}
    catch(PreviousReceipt old){
-    if(!SafetyRule.canLeaveReceipt(mode,ticket!=null&&ticket.verify,monitor==null||monitor.submitted,returned))throw old;
-    returned=true;
+    if(!SafetyRule.canLeaveReceipt(mode,ticket!=null&&ticket.verify,monitor==null||monitor.submitted,pass.returned))throw old;
+    pass.returned=true;
     leaveReceipt();
    }
   }
@@ -727,16 +830,11 @@ public class Flow extends AccessibilityService {
  }
  String ok="(?:上班|下班)?打卡成功[！!。]?",action=SafetyRule.REPEAT_BUTTON+"|(?:上班|下班)?打卡(?:\\s*[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)?";
  static final String RANGE_BAD=SafetyRule.OUTSIDE+"|"+SafetyRule.LOCATING;
- void location()throws Exception{
-  AccessibilityNodeInfo item=awaitPage();
-  if(label(item).matches(ok)||find(ok)!=null){
-   // Some layouts keep the previous receipt beside a new, explicit repeat action.
-   String previous=resultTime();
-   if(previous==null||repeatButton()==null||find("我的位置|已在打卡范围内")==null)throw new PreviousReceipt();
-   priorReceipt=previous;
-   step("已识别再次打卡入口，重新检查定位");
-  }
-  if(find("重新定位")!=null){
+ static final class LocationPass {
+  boolean returned,relocated;
+ }
+ boolean relocateIfVisible(LocationPass pass)throws Exception{
+  if(!pass.relocated&&find("重新定位")!=null){
    guardPage();
    AccessibilityNodeInfo relocate=find("重新定位");
    check(relocate!=null&&"重新定位".equals(label(relocate)),"重新定位控件已变化");
@@ -746,8 +844,30 @@ public class Flow extends AccessibilityService {
     check(repeatTarget!=null&&!repeatTarget.equals(Controls.clickable(this,relocate)),
      "重新定位与再次打卡控件无法区分，未提交");
    }
+   if(pass.returned){
+    AccessibilityNodeInfo punch=punchButton();
+    if(punch!=null){
+     AccessibilityNodeInfo target=Controls.clickable(this,punch);
+     check(target!=null&&!target.equals(Controls.clickable(this,relocate)),"重新定位与打卡控件无法区分，未提交");
+    }
+   }
+   check(!receiptBlocks()&&monitor!=null&&!monitor.submitted,"页面已变化，停止重新定位");
+   pass.relocated=true;
    step("点击重新定位");hitRelocate(relocate);
+   return true;
   }
+  return false;
+ }
+ void location(LocationPass pass)throws Exception{
+  AccessibilityNodeInfo item=awaitPage();
+  if(label(item).matches(ok)||find(ok)!=null){
+   // Some layouts keep the previous receipt beside a new, explicit repeat action.
+   String previous=resultTime();
+   if(previous==null||repeatButton()==null||find("我的位置|已在打卡范围内")==null)throw new PreviousReceipt();
+   priorReceipt=previous;
+   step("已识别再次打卡入口，重新检查定位");
+  }
+  relocateIfVisible(pass);
   if(receiptBlocks())throw new PreviousReceipt();
   if(priorReceipt!=null&&repeatButton()!=null&&find("我的位置|已在打卡范围内")!=null)return;
   boolean workbench=find("我的位置")==null&&find("已在打卡范围内")!=null;
@@ -759,7 +879,6 @@ public class Flow extends AccessibilityService {
   }
   String expected=workbench?action+"|"+ControlRule.SHIFT:action;
   if(label(need(ok+"|"+expected,9000,"打卡控件")).matches(ok))throw new PreviousReceipt();
-  if(find("重新定位")==null)confirmPoint("relocate");
   step("已识别定位页控件");
   if(find("重新定位")!=null&&find(ok)==null&&find(expected)==null)throw new Exception("定位尚未完成，未出现打卡按钮");
  }
@@ -821,10 +940,10 @@ public class Flow extends AccessibilityService {
   if(label(button).equals("打卡")&&!String.valueOf(click.getClassName()).endsWith("Button"))return null;
   return button;
  }
- void readyLocation()throws Exception{
+ void readyLocation(LocationPass pass)throws Exception{
   long start=SystemClock.elapsedRealtime();
   lastBlock="";
-  try{verifyLocation();pageCheck("定位就绪","已识别",start);}
+  try{verifyLocation(pass);pageCheck("定位就绪","已识别",start);}
   catch(Exception ex){
    if(!lastBlock.isEmpty())step("最近一次检查 · "+lastBlock);
    pageCheck("定位就绪","定位或打卡页面未稳定就绪，已停止后续操作".equals(ex.getMessage())?"超时":"中断",start);throw ex;
@@ -840,22 +959,34 @@ public class Flow extends AccessibilityService {
    !button?buttonIssue:"已就绪，等待连续确认";
   return SafetyRule.ready(map,inRange,button,blocked,success);
  }
- void verifyLocation()throws Exception{
+ void verifyLocation(LocationPass pass)throws Exception{
   int stable=0;
+  boolean outside=false,locating=false,loggedWait=false,awaitRange=false;
   SafetyRule.RangeWait range=new SafetyRule.RangeWait(SystemClock.elapsedRealtime());
   while(stable<3&&!range.expired(SystemClock.elapsedRealtime())){
    guardPage();
    if(receiptBlocks())throw new PreviousReceipt();
-   boolean outside=find(SafetyRule.OUTSIDE)!=null;
-   boolean locating=find(SafetyRule.LOCATING)!=null;
+   outside=find(SafetyRule.OUTSIDE)!=null;
+   locating=find(SafetyRule.LOCATING)!=null;
+   // Returning from a receipt can expose the previous range result before the map refreshes.
+   if(pass.returned&&outside)awaitRange=true;
+   if(pass.returned&&!locating&&relocateIfVisible(pass)){
+    awaitRange=false;stable=0;
+    pause(300);continue;
+   }
    if(locating||outside)lastBlock=locating?"仍在获取位置":"超出打卡范围";
-   check(!range.outside(SystemClock.elapsedRealtime(),outside,locating),"超出打卡范围，已停止，未提交");
-   boolean ready=!outside&&!locating&&pageReady();
+   if(range.outside(SystemClock.elapsedRealtime(),outside,locating)){
+    check(pass.returned,"超出打卡范围，已停止，未提交");
+    if(!loggedWait){step("返回后仍在范围外，等待定位页刷新");loggedWait=true;}
+   }
+   boolean ready=!outside&&!locating&&(!awaitRange||find("已在打卡范围内")!=null)&&pageReady();
    if(range.expired(SystemClock.elapsedRealtime()))break;
    stable=ready?stable+1:0;
    if(stable<3)pause(300);
   }
+  check(!outside||locating,"超出打卡范围，已停止，未提交");
   check(stable==3,"定位或打卡页面未稳定就绪，已停止后续操作");
+  if(pass.relocated)confirmPoint("relocate");
   step("已确认定位页面与打卡控件持续就绪");
  }
  void unlockedStable()throws Exception{
