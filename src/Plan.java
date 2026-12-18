@@ -1,6 +1,12 @@
 package com.autocheck.app;
 import java.util.*;
 class Plan {
+ static long backup(long first){
+  return first==Long.MAX_VALUE?Long.MAX_VALUE:first+30000L;
+ }
+ static boolean due(boolean enabled,long next,long now){
+  return enabled&&next>0&&next<=now;
+ }
  static long next(long now,int minutes,int days){
   Calendar c=Calendar.getInstance();
   c.setTimeInMillis(now);

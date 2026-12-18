@@ -5,6 +5,20 @@ public class PlanTest {
  public static void main(String[] args)throws Exception{
   TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
   SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd HH:mm");
+  long morning=f.parse("2026-12-11 08:00").getTime();
+  long check=Plan.backup(morning),deadline=Plan.cutoff(morning,482);
+  assert check==morning+30000&&Plan.backup(Long.MAX_VALUE)==Long.MAX_VALUE;
+  assert !Plan.due(false,morning,check)&&!Plan.due(true,0,check);
+  assert !Plan.due(true,morning,morning-1)&&Plan.due(true,morning,morning);
+  assert Plan.due(true,morning,check)&&Plan.inside(check,morning,deadline);
+  assert !Plan.inside(deadline,morning,deadline);
+  assert !Plan.inside(f.parse("2026-12-11 08:30").getTime(),morning,deadline);
+  // 主广播、备用检查、服务重连无论谁先到，下一次均应为下周一。
+  for(long first:new long[]{morning,morning+1000,check}){
+   long next=Plan.next(first,480,31);
+   assert next==f.parse("2026-12-14 08:00").getTime();
+   assert !Plan.due(true,next,check);
+  }
   long mon=f.parse("2026-12-14 06:45").getTime();
   long day=86400000L;
   int count=0;

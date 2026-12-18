@@ -4,15 +4,15 @@
 
 Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置执行计划，通过无障碍服务观察页面并执行操作。支持亮屏、锁屏试运行和本地运行记录。
 
-**1.1.4** · Android 9 及以上 · 原生 Java · 简体中文
+**1.1.5** · Android 9 及以上 · 原生 Java · 简体中文
 
-**[下载 AutoCheckIn-v1.1.4.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.1.4/AutoCheckIn-v1.1.4.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.1.4)
+**[下载 AutoCheckIn-v1.1.5.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.1.5/AutoCheckIn-v1.1.5.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.1.5)
 
 [使用文档](assets/manual.md) · [隐私与风险](SECURITY.md) · [开发指南](AGENTS.md) · [更新记录](CHANGELOG.md)
 
 ## 当前版本
 
-1.1.4 将锁屏上滑路径移至距左边缘 30% 屏宽处，减少与屏下指纹区域的冲突。上滑距离、时长和九宫格校准保持不变。
+1.1.5 为定时任务增加一次备用检查，安排在计划时间后 30 秒。无障碍服务重新连接时也会核对计划。到达截止时间后不再补执行，已发出提交请求的同一轮任务只核对结果。
 
 图案解锁时，应用最多等待 5 秒，连续两次确认首页后才上滑一次。可在「设置 → 设备与流程测试 → 亮屏与解锁」单独检测图案锁屏页。
 
@@ -54,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-规则测试只需要 JDK。构建时另用模拟页面运行签到流程回归，测试代码不会打进 APK。构建成功后生成 `out\AutoCheckIn-v1.1.4.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
+规则测试只需要 JDK。构建时另用模拟页面运行签到流程回归，测试代码不会打进 APK。构建成功后生成 `out\AutoCheckIn-v1.1.5.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
 
 默认使用本机调试签名。不同电脑生成的签名通常不同。
 

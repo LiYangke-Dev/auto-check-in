@@ -27,6 +27,28 @@ public class Timer extends BroadcastReceiver {
   if(t==Long.MAX_VALUE){a.cancel(alarm(c));return;}
   schedule(c,t,alarm(c));
  }
+ static void backup(Context c,long first){
+  PendingIntent pi=PendingIntent.getBroadcast(c,8,new Intent(c,Timer.class).setAction("check_plan"),PendingIntent.FLAG_IMMUTABLE);
+  long due=Plan.backup(first);
+  if(due==Long.MAX_VALUE)c.getSystemService(AlarmManager.class).cancel(pi);
+  else try{schedule(c,due,pi);}
+  catch(SecurityException|IllegalStateException e){
+   record(c,"备用检查未设置","请检查系统闹钟权限和后台限制。主计划已单独安排。",false,false);
+  }
+ }
+ // 备用广播和服务重连只检查当前仍启用的计划，不根据旧广播重建任务。
+ static synchronized void recover(Context c){
+  long now=System.currentTimeMillis();
+  JSONArray tasks=list(c,"tasks");
+  for(int i=0;i<tasks.length();i++){
+   JSONObject j=tasks.optJSONObject(i);
+   if(j!=null&&Plan.due(j.optBoolean("on"),j.optLong("next"),now)){
+    refresh(c,false,true);
+    return;
+   }
+  }
+  if(!Retry.ids(c).isEmpty())Retry.pump(c);
+ }
  static void schedule(Context c,long t,PendingIntent pi){
   if(visibleAlarm(c,t,pi))return;
   AlarmManager a=c.getSystemService(AlarmManager.class);
@@ -59,6 +81,9 @@ public class Timer extends BroadcastReceiver {
   return false;
  }
  static synchronized void refresh(Context c,boolean zone){
+  refresh(c,zone,false);
+ }
+ private static void refresh(Context c,boolean zone,boolean recovery){
   long now=System.currentTimeMillis(),first=Long.MAX_VALUE;
   JSONArray a=list(c,"tasks");
   boolean run=false;String title="";
@@ -95,17 +120,20 @@ public class Timer extends BroadcastReceiver {
   }
 
   save(c,a);
-  long once=p(c).getLong("once",0);
-  if(once!=0&&once<=now){
+  long firstTask=first,once=p(c).getLong("once",0);
+  // 恢复时也要合并同一时段到期的倒计时，避免迟到的主广播再次启动。
+  if(once!=0&&once<=now&&(!recovery||dueTargets.contains(RunType.ORIGINAL))){
    p(c).edit().remove("once").commit();
    if(now-once<60000){title="倒计时";run=!dueTargets.contains(RunType.ORIGINAL);}
    else log(c,"倒计时 · 已过期","延迟超过一分钟",false);
-  }else if(once>0)first=Math.min(first,once);
+  }else if(once>now)first=Math.min(first,once);
   set(c,first);
   if(run)start(c,0,title);
   Retry.pump(c);
+  backup(c,firstTask);
  }
  public void onReceive(Context c,Intent i){
+  if("check_plan".equals(i.getAction())){recover(c);return;}
   if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())&&p(c).getLong("trialDue",0)>0)
    new Trial().onReceive(c,i);
   refresh(c,Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()));}

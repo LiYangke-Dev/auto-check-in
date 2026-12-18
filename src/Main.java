@@ -669,12 +669,12 @@ public class Main extends Activity {
   shell.addView(head,-1,-2);
   ScrollView scroll=new ScrollView(this);scroll.addView(items);
   items.setPadding(dp(8),dp(18),dp(8),dp(8));
-  newsItem(items,R.drawable.ic_alarm,blue,pale,"锁屏上滑路径左移","从屏幕左侧约三成宽处向上滑，减少与屏下指纹区域的冲突。上滑距离和九宫格校准保持不变。");
+  newsItem(items,R.drawable.ic_alarm,blue,pale,"定时任务增加备用检查","应用会在计划时间后 30 秒安排一次备用检查。主计划正常处理后，备用检查随之移到下一次计划。");
   gap(items,12);
   newsItem(items,R.drawable.theme_moon,dark?0xffb5a5ee:0xff6544b8,dark?0xff312a49:0xffeee9ff,
-   "检测九宫格，不输入图案","在设置的「设备与流程测试」中选择「亮屏与解锁」，可单独检测图案锁屏页。");
+   "无障碍重连后检查计划","服务恢复连接时，应用会检查已到时间的任务和未结束的重试。");
   gap(items,12);
-  newsItem(items,R.drawable.pulse,blue,pale,"区分提示文字和图案控件","最多等待 5 秒，未识别到图案控件时停止输入。");
+  newsItem(items,R.drawable.pulse,blue,pale,"保留原有截止时间","超过截止时间不补执行。同一轮已发出提交请求时，只核对结果。");
   gap(items,16);
   LinearLayout thanks=stack(false);thanks.setGravity(Gravity.CENTER_HORIZONTAL);
   thanks.addView(btn("☕  打赏支持  ♡",supportInk(),supportFill(),()->{newsDialog.dismiss();showSupport();}),-2,-2);

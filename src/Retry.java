@@ -78,16 +78,15 @@ public class Retry extends BroadcastReceiver {
  }
  static void connected(Context c){
   if(Flow.active==null)return;
-  boolean resume=false;
   for(String id:ids(c)){
    JSONObject j=get(c,id);
    if(j!=null&&j.has("waitingAccess")){
     j.remove("waitingAccess");j.remove("alerted");
     put(j,"next",System.currentTimeMillis());
-    saveJob(c,id,j);resume=true;
+    saveJob(c,id,j);
    }
   }
-  if(resume)pump(c);
+  Timer.recover(c);
  }
  static synchronized void pump(Context c){
   if(Looper.myLooper()!=Looper.getMainLooper()){main.post(()->pump(c));return;}
