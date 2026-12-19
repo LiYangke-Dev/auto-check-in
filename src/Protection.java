@@ -10,6 +10,7 @@ final class Protection {
  static final String ACTION="inspect_plan";
  static final int NOTICE=629;
  static void schedule(Context c,long next){
+  AccessCheck.schedule(c,next);
   long when=ProtectionRule.checkAt(System.currentTimeMillis(),next);
   AlarmManager alarms=c.getSystemService(AlarmManager.class);
   PendingIntent pi=PendingIntent.getBroadcast(c,NOTICE,new Intent(c,Timer.class)
@@ -55,6 +56,7 @@ final class Protection {
       case ALERT:break;
      }
      if(!pending(c,expected))return;
+     if(checks.first==Preflight.Fix.ACCESS&&Access.live()==null&&Access.selected(c))AccessHistory.lost(c);
      String reason=checks.messages.get(0);
      record(c,"任务前检查 · 需要处理",reason,false,false);
      if(p(c).getInt("notice",1)!=0){

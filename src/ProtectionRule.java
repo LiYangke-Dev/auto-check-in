@@ -8,6 +8,16 @@ final class ProtectionRule {
  static boolean current(long now,long expected,long next,boolean enabled){
   return enabled&&expected>0&&expected==next&&now<next&&next-now<=LEAD;
  }
+ static final long RECOVERY_WINDOW_MS=10000L;
+ static long recoveryDelay(long now,long due){
+  return Math.max(0,due-now);
+ }
+ static boolean sameRecovery(long scheduledDue,long window,long due){
+  return scheduledDue==due&&window==RECOVERY_WINDOW_MS;
+ }
+ static boolean recoverable(long now,long expected,long next,long end,boolean enabled){
+  return enabled&&expected>0&&expected==next&&Plan.inside(now,next,end);
+ }
  enum Decision { CLEAR, WAIT, ALERT, STOP }
  static <T> Decision decide(int count,T last,T current){
   if(current==null)return Decision.CLEAR;

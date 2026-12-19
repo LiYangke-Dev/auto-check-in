@@ -4,13 +4,33 @@
 
 Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置执行计划，通过无障碍服务观察页面并执行操作。支持亮屏、锁屏试运行和本地运行记录。
 
-**1.2.4 正式版** · Android 9 及以上 · 原生 Java · 简体中文
+**1.2.0 正式版 · 版本代码 45** · Android 9 及以上 · 原生 Java · 简体中文
 
-**[下载正式版 AutoCheckIn-v1.2.4.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.2.4/AutoCheckIn-v1.2.4.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.2.4)
+**[下载正式版 AutoCheckIn-v1.2.0.apk](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.2.0/AutoCheckIn-v1.2.0.apk)** · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.2.0)
+
+已安装版本代码 45 的用户无需重复安装。未提供应用内更新入口的旧版请手动覆盖升级，保留原应用数据。即使曾安装已撤回的 1.2.4（版本代码 37），也可按更高的版本代码升级。
 
 [使用文档](assets/manual.md) · [隐私与风险](SECURITY.md) · [开发指南](AGENTS.md) · [更新记录](CHANGELOG.md)
 
-## 1.2.4 正式版
+## 1.2.0 连接检查与记录兼容
+
+启用计划后，系统可在任务前约 30 分钟执行一次只读连接检查。原有提前检查和到点补检继续保留。应用会等待系统绑定并在持续异常时提醒，无法强行开启系统无障碍权限。健康检查分别列出确认断开与推测中断。月报会补入现存日志中能唯一确定年份的定时任务，保留旧列表和已有月报。
+
+## 1.2.0 山景与运行记录
+
+任务页支持左滑编辑、删除和长按拖动排序。记录页可切换日历与月报，设置页可检查后台状态、调整动态山景和触感。新增数字字体 [Roboto Mono](https://github.com/google/fonts/tree/main/ofl/robotomono)，随包保留 [OFL 许可](assets/RobotoMono-OFL.txt)。
+
+铃铛显示 GitHub 主分支根目录的 [announcements.json](announcements.json)。每次公告使用新的 id（1 至 64 个英文字母、数字、点、下划线或短横线），title 最多 60 字符，body 最多 1500 字符。仅显示纯文本。获得隐私同意后，空闲进入应用最多每 24 小时检查一次。失败时继续显示上次有效内容。更改本地文件不会对外发布。
+
+## 1.2.0 应用内更新
+
+首次使用应用内更新需要先手动覆盖安装支持该功能的版本。打开任务页时每 24 小时检查一次，也可以从「设置 → 关于 AutoCheckIn → 检查更新」手动检查。下载与安装由本人确认。
+
+发布时使用正式标签 `vX.Y.Z`，让标签指向构建 APK 的提交，上传 `AutoCheckIn-vX.Y.Z.apk` 并设为 Latest。清单中的版本名应与标签一致，版本代码必须递增。更新器读取 GitHub 提供的 SHA-256，并核对包名、版本和签名。草稿、预发布和测试标签不参与更新。
+
+## 1.2.0 修复版
+
+主闹钟和备用广播之外增加系统补检任务。补检从计划开始时即可运行，具体投递时间由系统决定。补检仅在相同计划仍启用且处于执行时段时进入原有恢复流程，并在连接记录显示是否收到补检。
 
 点桌面图标打开应用时自动显示「本次更新」。点「知道了」关闭，之后可从任务页右上角的铃铛再次查看。从通知打开记录时直接进入记录页。
 
@@ -76,7 +96,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-规则测试只需要 JDK。构建时另用模拟页面运行签到流程回归，测试代码不会打进 APK。构建成功后生成 `out\AutoCheckIn-v1.2.4.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
+规则测试只需要 JDK。构建时另用模拟页面运行签到流程回归，测试代码不会打进 APK。构建成功后生成 `out\AutoCheckIn-v1.2.0.apk`，并验证签名。脚本也支持通过 `-Sdk` 指定 SDK 根目录。本地工具布局见 [开发指南](AGENTS.md)。
 
 默认使用本机调试签名。不同电脑生成的签名通常不同。
 

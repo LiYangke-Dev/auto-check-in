@@ -19,6 +19,12 @@ class Monitor {
  LinearLayout overlay;
  SpectrumBar bar;
  int percent;
+ String stage="准备";
+ String label(){
+  if(cancelled)return message;
+  String phase=mode==8&&message.startsWith("进度测试 · 剩余")?message:stage;
+  return phase+" · "+percent+"%";
+ }
  int color(){return cancelled?0xffef5350:ProgressRule.color(percent);}
  volatile boolean cancelled,closed,submitted;
  final long start=SystemClock.elapsedRealtime();
@@ -40,9 +46,10 @@ class Monitor {
  void check()throws InterruptedException{if(cancelled)throw new InterruptedException("用户已停止");}
  void update(String s){update(s,mode==Observation.MODE?0:ProgressRule.stage(f.stage));}
  void update(String s,int value){
+  String currentStage=f.stage;
   ui.post(()->{
    if(closed||cancelled)return;
-   message=s;percent=Math.max(percent,value);
+   stage=currentStage;message=s;percent=Math.max(percent,value);
    if(!initialized){
     initialized=true;
     if(Timer.p(f).getInt("progressStyle",ProgressRule.DEFAULT_STYLE)==1)show();
@@ -54,6 +61,7 @@ class Monitor {
  void notifyProgress(){
   lastNotice=SystemClock.elapsedRealtime();
   try{
+   if(!InsightRule.notifyProgress(Timer.p(f).getInt("progressStyle",ProgressRule.DEFAULT_STYLE))){notices.cancel(NOTICE);return;}
    if(!notices.areNotificationsEnabled())return;
    if(notices.getNotificationChannel(CHANNEL)==null){
     NotificationChannel c=new NotificationChannel(CHANNEL,"运行进度",NotificationManager.IMPORTANCE_LOW);
@@ -63,10 +71,10 @@ class Monitor {
    Intent intent=new Intent(f,StopProgress.class).setAction(token);
    PendingIntent stop=PendingIntent.getBroadcast(f,0,intent,PendingIntent.FLAG_IMMUTABLE);
    RemoteViews content=new RemoteViews(f.getPackageName(),R.layout.run_progress);
-   content.setTextViewText(R.id.run_detail,percent+"%  ·  "+message);
+   content.setTextViewText(R.id.run_detail,percent+"%  ·  "+stage+" · "+message);
    content.setImageViewBitmap(R.id.run_spectrum,SpectrumBar.snapshot(percent,cancelled));
    Notification.Builder builder=new Notification.Builder(f,CHANNEL).setSmallIcon(R.drawable.clock)
-     .setContentTitle("AutoCheckIn · 运行中").setContentText(message)
+     .setContentTitle("AutoCheckIn · "+stage).setContentText(message)
      .setColor(color()).setProgress(100,percent,false)
      .setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_PROGRESS)
      .setWhen(wall).setUsesChronometer(true).setTimeoutAfter(180000)
@@ -85,7 +93,11 @@ class Monitor {
   if(detail!=null)detail.setText("AutoCheckIn   "+((SystemClock.elapsedRealtime()-start)/1000)+" 秒\n"+message);
   if(bar!=null)bar.update(percent,cancelled);
   Main main=Main.visible.get();
-  if(main!=null&&main.tab==0&&main.taskProgress!=null)main.taskProgress.update(percent,cancelled);
+  if(overlay!=null)overlay.setVisibility(main==null?View.VISIBLE:View.GONE);
+  if(main!=null&&main.tab==0&&main.taskProgress!=null&&Flow.runningMonitor==this){
+   main.taskProgress.update(percent,cancelled);
+   if(main.runningStage!=null)main.runningStage.setText(label());
+  }
  }
  final Runnable tick=new Runnable(){public void run(){
   if(closed)return;
@@ -107,6 +119,7 @@ class Monitor {
     FLAG_NOT_FOCUSABLE|FLAG_NOT_TOUCH_MODAL|FLAG_NOT_TOUCHABLE,android.graphics.PixelFormat.TRANSLUCENT);
   lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;lp.y=dp(5);
   lp.setTitle("AutoCheckIn 运行进度");
+  if(Main.visible.get()!=null)overlay.setVisibility(View.GONE);
   try{manager.addView(overlay,lp);}catch(Exception e){detail=null;overlay=null;bar=null;}
  }
  void close(){

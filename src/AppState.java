@@ -9,11 +9,12 @@ public final class AppState extends Application {
   LocationSwitch.clearNotification(this);
   MockLocation.recoverPending(this);
   SharedPreferences p=Timer.p(this);
+  AccessHistory.reconcile(this);
   int phase=p.getInt("unfinishedStage",-1);
   if(phase>=0&&phase<Diagnosis.STAGES.length){
    int event=Diagnosis.stageEvent(phase);
    if(event>=0)Report.event(this,event);
-   p.edit().remove("unfinishedStage").apply();
+   p.edit().putLong("interruptedAt",System.currentTimeMillis()).remove("unfinishedStage").apply();
   }
  }
 }

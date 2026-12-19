@@ -17,7 +17,7 @@ final class UnlockSettings {
     }
     void show(){
         String[] actions={"手动解锁","滑动解锁","数字密码解锁","九宫格图案解锁","位置校准与兼容设置"};
-        new AlertDialog.Builder(m).setTitle("选择解锁方式 · "+summary(m)).setItems(actions,(d,i)->{
+        new Popup(m).setTitle("选择解锁方式 · "+summary(m)).setItems(actions,(d,i)->{
             if(i==0||i==1){
                 Vault.clear(m);p(m).edit().putString("unlockMode",i==0?"manual":"swipe").commit();m.draw();
             }
@@ -28,7 +28,7 @@ final class UnlockSettings {
     }
     void advanced(){
         String[] options={"九宫格位置校准","上滑距离","数字输入后确认","亮屏兼容方式"};
-        new AlertDialog.Builder(m).setTitle("校准与兼容").setItems(options,(d,i)->{
+        new Popup(m).setTitle("校准与兼容").setItems(options,(d,i)->{
             if(i==0)calibrate();
             if(i==1)m.choose("swipe","上滑方式",new String[]{"自动记住有效手势","标准上滑","长距离上滑","短距离上滑"},0);
             if(i==2)m.choose("enter","输入后确认",new String[]{"系统自动确认","点系统键盘的确认键"},0);
@@ -38,7 +38,7 @@ final class UnlockSettings {
     void calibrate(){
         EditText e=new EditText(m);e.setSingleLine();e.setText(p(m).getString("patternGrid",""));
         e.setHint("例如 25,50,75,75");
-        AlertDialog d=new AlertDialog.Builder(m).setTitle("九宫格位置校准")
+        AlertDialog d=new Popup(m).setTitle("九宫格位置校准")
          .setMessage("默认自动识别系统九宫格。识别失败时填写 1 号点和 9 号点中心的屏幕百分比，顺序为横、纵、横、纵。例值仅用于说明。留空恢复自动识别。校准适用于当前竖屏。")
          .setView(e).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
         d.setOnShowListener(v->d.getButton(-1).setOnClickListener(b->{
@@ -52,7 +52,7 @@ final class UnlockSettings {
         guide.setGravity(Gravity.CENTER);column.addView(guide);
         EditText first=field("按连线顺序输入编号"),again=field("再次输入相同顺序");
         column.addView(first);column.addView(again);
-        AlertDialog d=new AlertDialog.Builder(m).setTitle("九宫格图案解锁")
+        AlertDialog d=new Popup(m).setTitle("九宫格图案解锁")
          .setMessage("填写手机已有图案，按编号输入 4–9 个点。跨过中间点时会按系统规则补全。保存后可在运行菜单单独测试解锁。")
          .setView(column).setNegativeButton("取消",null).setPositiveButton("保存并使用",null).create();
         d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -79,7 +79,7 @@ final class UnlockSettings {
         column.setPadding(m.dp(20),0,m.dp(20),0);
         EditText first=field("输入 4–10 位数字"),again=field("再次输入");
         column.addView(first);column.addView(again);
-        AlertDialog d=new AlertDialog.Builder(m).setTitle("本机数字密码")
+        AlertDialog d=new Popup(m).setTitle("本机数字密码")
           .setMessage("开启后，本应用可在任务运行时自动解锁手机。仅在自己的设备上使用。字母密码和生物识别请选手动解锁。")
           .setView(column).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
         d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

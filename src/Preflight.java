@@ -7,6 +7,20 @@ import java.net.HttpURLConnection;
 import java.util.ArrayList;
 final class Preflight {
  static final String DELI="com.delicloud.app.smartoffice";
+ enum BatteryStatus {
+  EXEMPT("已豁免"), OPTIMIZED("未豁免"), UNKNOWN("无法读取");
+  final String label;
+  BatteryStatus(String label){this.label=label;}
+ }
+ static BatteryStatus batteryStatus(Context c){
+  try{
+   android.os.PowerManager power=c.getSystemService(android.os.PowerManager.class);
+   if(power==null)return BatteryStatus.UNKNOWN;
+   return power.isIgnoringBatteryOptimizations(c.getPackageName())?BatteryStatus.EXEMPT:BatteryStatus.OPTIMIZED;
+  }catch(RuntimeException unavailable){
+   return BatteryStatus.UNKNOWN;
+  }
+ }
  static String lock(Context c){
   KeyguardManager k=c.getSystemService(KeyguardManager.class);
   if(k.isDeviceSecure())return "安全锁 · 输入前核对键盘或图案";
@@ -73,7 +87,7 @@ final class Preflight {
    boolean tiles=request("https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=0&y=0&z=1");
    boolean search=request("https://photon.komoot.io/api/?q=Berlin&limit=1");
    Timer.p(m).edit().putBoolean("tiles",tiles).putBoolean("search",search).apply();
-   m.runOnUiThread(()->{if(!m.isFinishing()&&!m.isDestroyed())new AlertDialog.Builder(m).setTitle("地图网络").setMessage("底图 · "+(tiles?"可用":"连接失败")+"\n搜索 · "+(search?"可用":"连接失败")).setPositiveButton("关闭",null).show();});
+   m.runOnUiThread(()->{if(!m.isFinishing()&&!m.isDestroyed())new Popup(m).setTitle("地图网络").setMessage("底图 · "+(tiles?"可用":"连接失败")+"\n搜索 · "+(search?"可用":"连接失败")).setPositiveButton("关闭",null).show();});
   },"MapProbe").start();
  }
 }

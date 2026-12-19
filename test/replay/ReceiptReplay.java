@@ -8,9 +8,10 @@ final class Monitor {
  void check()throws InterruptedException{if(cancelled)throw new InterruptedException();}
 }
 public class ReceiptReplay extends Flow {
- enum Page { UNKNOWN_RANGE, SLOW_REFRESH, SLOW_RANGE, STILL_OUTSIDE, STUCK_REFRESH, OLD, MAP, REPEAT, RELOCATE, BOTH, BLOCKED, STUCK, NEW, UNCHANGED, STALE, KEEP, LATE, FOREIGN, LOGIN }
+ enum Page { SWAP, MISSING, DELAYED, UNKNOWN_RANGE, SLOW_REFRESH, SLOW_RANGE, STILL_OUTSIDE, STUCK_REFRESH, OLD, MAP, REPEAT, RELOCATE, BOTH, BLOCKED, STUCK, NEW, UNCHANGED, STALE, KEEP, LATE, FOREIGN, LOGIN }
  Page page,initial;
- long blockedAt;
+ long blockedAt,waitingSince=-1;
+ boolean swapped;
  AccessibilityNodeInfo root;
  int backs,submits,relocations;
  boolean stuck,unchanged,stale,keep,late;
@@ -19,6 +20,7 @@ public class ReceiptReplay extends Flow {
   active=this;pkg=Preflight.DELI;monitor=new Monitor();
   stuck=initial==Page.STUCK;unchanged=initial==Page.UNCHANGED;
   stale=initial==Page.STALE;keep=initial==Page.KEEP;late=initial==Page.LATE;
+  if(initial==Page.SWAP||initial==Page.MISSING||initial==Page.DELAYED){display(Page.OLD);return;}
   display(initial==Page.UNKNOWN_RANGE||initial==Page.SLOW_REFRESH||initial==Page.SLOW_RANGE||initial==Page.STILL_OUTSIDE||initial==Page.STUCK_REFRESH?Page.OLD:initial);
  }
  void display(Page next){
@@ -40,6 +42,19 @@ public class ReceiptReplay extends Flow {
    if(!unchanged&&!late)display(Page.NEW);
   });
  }
+ void loading(){
+  root=new AccessibilityNodeInfo("",null,null);
+  root.add("已在打卡范围内",null,null);
+ }
+ @Override AccessibilityNodeInfo find(String re){
+  AccessibilityNodeInfo found=super.find(re);
+  if(initial==Page.SWAP&&!swapped&&backs==1&&found!=null&&"上班打卡".equals(label(found))){
+   swapped=true;
+   loading();
+   root.add("重新定位","tv_map_check_in",()->{relocations++;loading();});
+  }
+  return found;
+ }
  @Override public AccessibilityNodeInfo getRootInActiveWindow(){return root;}
  @Override public boolean performGlobalAction(int action){
   assert action==1;
@@ -48,6 +63,10 @@ public class ReceiptReplay extends Flow {
    root=new AccessibilityNodeInfo("",null,null){
     @Override public CharSequence getPackageName(){return "other.app";}
    };
+  }else if(initial==Page.SWAP){
+   display(Page.MAP);
+  }else if(initial==Page.MISSING||initial==Page.DELAYED){
+   loading();
   }else if(initial!=Page.OLD&&initial!=Page.STUCK&&page==Page.OLD){
    display(Page.BLOCKED);blockedAt=SystemClock.now;
   }else if(!stuck)display(Page.RELOCATE);
@@ -58,6 +77,8 @@ public class ReceiptReplay extends Flow {
  @Override String homePackage(){return "example.home";}
  @Override void pause(int delay)throws Exception{
   checkpoint();SystemClock.now+=delay;
+  if(waitingSince>=0&&SystemClock.now-waitingSince>=16000&&submits==0&&
+     (initial==Page.DELAYED||initial==Page.SWAP&&relocations==1))display(Page.MAP);
   if(page==Page.BLOCKED&&SystemClock.now-blockedAt>=6000){
    if(initial==Page.UNKNOWN_RANGE)display(Page.MAP);
    if(initial==Page.SLOW_REFRESH)display(Page.RELOCATE);
@@ -73,7 +94,10 @@ public class ReceiptReplay extends Flow {
  }
  @Override void stage(String name){stage=name;}
  @Override void step(String message){}
- @Override void pageCheck(String p,String state,long start){}
+ @Override void pageCheck(String p,String state,long start){
+  if(backs==1&&"启动页".equals(p))waitingSince=SystemClock.now;
+  if(initial==Page.MISSING&&"定位就绪".equals(p))assert SystemClock.now-waitingSince==18000;
+ }
  @Override void confirmPoint(String key){}
  static void replay(Page page,int mode,int back,int relocate,int clicks,String failure)throws Exception{
   ReceiptReplay f=new ReceiptReplay(page);
@@ -107,6 +131,10 @@ public class ReceiptReplay extends Flow {
   replay(Page.UNKNOWN_RANGE,0,1,0,0,"未稳定就绪");
   replay(Page.STILL_OUTSIDE,0,1,0,0,"超出打卡范围");
   replay(Page.STUCK_REFRESH,0,1,1,0,"超出打卡范围");
+  replay(Page.SWAP,0,1,1,1,null);
+  replay(Page.SWAP,6,1,1,0,null);
+  replay(Page.DELAYED,0,1,0,1,null);
+  replay(Page.MISSING,0,1,0,0,"未稳定就绪");
   replay(Page.FOREIGN,0,1,0,0,"前台应用已变化");
  }
 }

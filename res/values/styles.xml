@@ -15,23 +15,31 @@
         <item name="android:colorAccent">#ffe7c482</item>
     </style>
     <style name="RoundedDialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowAnimationStyle">@style/PopupMotion</item>
         <item name="android:windowBackground">@drawable/dialog_bg_light</item>
         <item name="android:colorAccent">#ff83560f</item>
     </style>
     <style name="RoundedDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowAnimationStyle">@style/PopupMotion</item>
         <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
         <item name="android:textColorPrimary">#fff5f1e8</item>
         <item name="android:textColorSecondary">#ffabaeb6</item>
         <item name="android:colorAccent">#ffe7c482</item>
     </style>
     <style name="RoundedTimeLight" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowAnimationStyle">@style/PopupMotion</item>
         <item name="android:windowBackground">@drawable/dialog_bg_light</item>
         <item name="android:colorAccent">#ff83560f</item>
     </style>
     <style name="RoundedTimeDark" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:windowAnimationStyle">@style/PopupMotion</item>
         <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
         <item name="android:textColorPrimary">#fff5f1e8</item>
         <item name="android:textColorSecondary">#ffabaeb6</item>
         <item name="android:colorAccent">#ffe7c482</item>
+    </style>
+    <style name="PopupMotion" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
     </style>
 </resources>

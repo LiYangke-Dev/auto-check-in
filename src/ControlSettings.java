@@ -56,14 +56,14 @@ final class ControlSettings {
   return lines.toString();
  }
  static void show(Main m){
-  new AlertDialog.Builder(m).setTitle("重新定位按钮检测")
+  new Popup(m).setTitle("重新定位按钮检测")
    .setMessage(status(m)+"\n仅在找不到「重新定位」按钮时使用。请先打开得力e+ 定位页，保持竖屏。\n\n检测会打开得力e+，检查按钮位置是否稳定并保存识别记录。不会点击、启动模拟定位或打卡，也不会改变定位精度。")
    .setPositiveButton("开始检测",(d,i)->{
     if(Flow.busy.get()){m.toast("请等当前任务结束");return;}
     if(Flow.active==null){m.toast("请先连接无障碍服务");return;}
     Timer.start(m,9,"重新定位按钮检测");
    })
-   .setNeutralButton("清除记录",(d,i)->new AlertDialog.Builder(m).setMessage("清除「重新定位」按钮识别记录？不会删除任务或解锁设置。")
+   .setNeutralButton("清除记录",(d,i)->new Popup(m).setMessage("清除「重新定位」按钮识别记录？不会删除任务或解锁设置。")
     .setNegativeButton("取消",null).setPositiveButton("清除",(a,b)->{
      if(Flow.busy.get()){m.toast("请等当前任务结束");return;}
      SharedPreferences.Editor edit=Timer.p(m).edit();

@@ -19,7 +19,7 @@ final class Manual {
    }
    sections.add(part.toString().trim());
   }catch(IOException ex){m.toast("使用文档暂时无法打开");return;}
-  new AlertDialog.Builder(m).setTitle("使用文档")
+  new Popup(m).setTitle("使用文档")
    .setItems(titles.toArray(new String[0]),(d,i)->read(m,titles.get(i),sections.get(i)))
    .setNegativeButton("关闭",null).show();
  }
@@ -28,7 +28,7 @@ final class Manual {
   TextView text=m.txt(body,16,m.ink,false);
   text.setPadding(m.dp(24),m.dp(10),m.dp(24),m.dp(12));
   text.setLineSpacing(0,1.3f);text.setTextIsSelectable(true);scroll.addView(text);
-  new AlertDialog.Builder(m).setTitle(title).setView(scroll)
+  new Popup(m).setTitle(title).setView(scroll)
    .setNeutralButton("返回目录",(d,i)->show(m)).setPositiveButton("关闭",null).show();
  }
 }

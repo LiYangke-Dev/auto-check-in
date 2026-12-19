@@ -33,5 +33,6 @@
 - 运行和解锁期间禁止 `uiautomator dump`。空闲时也避免连续抓取。检查后重新确认无障碍已连接。不要将原始截图、系统日志或凭据放进源码。
 - Windows PowerShell 先运行 `test.ps1` 再运行 `build.ps1`，完整命令见 [README](README.md)。优先使用本地 `tools/android-15`、`tools/android-35/android.jar`，否则使用标准 SDK。工具和输出不入库。
 - 纯规则放在无 Android 依赖的类中，更新 `test.ps1` 的编译清单。测试入口位于 `test/*.java`，平台替身在 `test/platform`。构建阶段生成 AppVersion，不手改生成文件。
+- 1.2.0 正式版的 versionCode 为 45。后续升级包须使用更高的 versionCode。
 - 发布版本只在 `AndroidManifest.xml` 更新 versionName 和递增 versionCode。维护 CHANGELOG、PROGRESS 和 TEST-REPORT。HANDOFF 只保留当前交接要点，不追加设备流水。
 - 区分 JVM 测试、APK 构建、安装、控件识别、真机执行与实际业务结果。没有证据时明确标记未验证。未经授权不上传、发布或推送。

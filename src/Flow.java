@@ -43,6 +43,14 @@ public class Flow extends AccessibilityService {
    return reportedExtra()==extra;
   }catch(RuntimeException ex){return false;}
  }
+ // Refresh a still-bound service once after several failed foreground probes.
+ void refreshConnection(){
+  if(this!=Access.live()||busy.get())return;
+  try{
+   AccessibilityServiceInfo info=getServiceInfo();
+   if(info!=null){setServiceInfo(info);applyViews(enhanced(this));}
+  }catch(RuntimeException ignored){}
+ }
  void connected(){
   if(active==this)return;
   Report.event(this,boundBefore?7:seenService?1:0);
@@ -66,9 +74,16 @@ public class Flow extends AccessibilityService {
   return super.onUnbind(i);
  }
  public void onDestroy(){Report.event(this,3);retired=true;lifecycle="服务已销毁";if(active==this){active=null;Access.changed(this,false);}if(monitor!=null&&monitor!=runningMonitor)monitor.close();super.onDestroy();}
+ long stageStart;
+ long[] spans;
+ void measure(){
+  long now=SystemClock.elapsedRealtime();
+  if(spans!=null)spans[Diagnosis.stage(stage)]+=Math.max(0,now-stageStart);
+  stageStart=now;
+ }
  String stage="准备";
  void markStage(String name){
-  stage=name;Timer.p(this).edit().putInt("unfinishedStage",Diagnosis.stage(name)).apply();
+  measure();stage=name;Timer.p(this).edit().putInt("unfinishedStage",Diagnosis.stage(name)).apply();
  }
  void stage(String name){markStage(name);step("阶段 · "+name);}
  void pageCheck(String page,String state,long start){
@@ -745,7 +760,7 @@ public class Flow extends AccessibilityService {
   launch("得力e+");
   LocationPass pass=new LocationPass();
   while(true){
-   try{location(pass);readyLocation(pass);return;}
+   try{location();readyLocation(pass);return;}
    catch(PreviousReceipt old){
     if(!SafetyRule.canLeaveReceipt(mode,ticket!=null&&ticket.verify,monitor==null||monitor.submitted,pass.returned))throw old;
     pass.returned=true;
@@ -837,14 +852,14 @@ public class Flow extends AccessibilityService {
   if(!pass.relocated&&find("重新定位")!=null){
    guardPage();
    AccessibilityNodeInfo relocate=find("重新定位");
-   check(relocate!=null&&"重新定位".equals(label(relocate)),"重新定位控件已变化");
+   if(relocate==null||!"重新定位".equals(label(relocate))||!relocate.isEnabled())return false;
    AccessibilityNodeInfo repeat=repeatButton();
    if(repeat!=null){
     AccessibilityNodeInfo repeatTarget=Controls.clickable(this,repeat);
     check(repeatTarget!=null&&!repeatTarget.equals(Controls.clickable(this,relocate)),
      "重新定位与再次打卡控件无法区分，未提交");
    }
-   if(pass.returned){
+   if(repeat==null){
     AccessibilityNodeInfo punch=punchButton();
     if(punch!=null){
      AccessibilityNodeInfo target=Controls.clickable(this,punch);
@@ -858,7 +873,7 @@ public class Flow extends AccessibilityService {
   }
   return false;
  }
- void location(LocationPass pass)throws Exception{
+ void location()throws Exception{
   AccessibilityNodeInfo item=awaitPage();
   if(label(item).matches(ok)||find(ok)!=null){
    // Some layouts keep the previous receipt beside a new, explicit repeat action.
@@ -867,20 +882,8 @@ public class Flow extends AccessibilityService {
    priorReceipt=previous;
    step("已识别再次打卡入口，重新检查定位");
   }
-  relocateIfVisible(pass);
-  if(receiptBlocks())throw new PreviousReceipt();
-  if(priorReceipt!=null&&repeatButton()!=null&&find("我的位置|已在打卡范围内")!=null)return;
-  boolean workbench=find("我的位置")==null&&find("已在打卡范围内")!=null;
-  if(workbench){
-   step("工作台 · 已在打卡页面");
-  }else{
-   if(label(need("我的位置|"+ok,8500,"我的位置")).matches(ok))throw new PreviousReceipt();
-   step("已进入定位页");
-  }
-  String expected=workbench?action+"|"+ControlRule.SHIFT:action;
-  if(label(need(ok+"|"+expected,9000,"打卡控件")).matches(ok))throw new PreviousReceipt();
-  step("已识别定位页控件");
-  if(find("重新定位")!=null&&find(ok)==null&&find(expected)==null)throw new Exception("定位尚未完成，未出现打卡按钮");
+  // The map and action button can be replaced independently during a refresh.
+  // Verify both within the same bounded wait, including an initially absent button.
  }
  String resultTime(){
   AccessibilityNodeInfo status=Controls.find(this,null,"tv_status","tv_check_in_status");
@@ -952,7 +955,13 @@ public class Flow extends AccessibilityService {
  String lastBlock="";
  boolean pageReady(){
   boolean map=find("我的位置")!=null,inRange=find("已在打卡范围内")!=null;
-  boolean button=punchButton(!map&&inRange)!=null;
+  boolean workbench=!map&&inRange;
+  String expected=workbench?action+"|"+ControlRule.SHIFT:action;
+  boolean button=punchButton(workbench)!=null;
+  if(button&&find(expected)==null){
+   button=false;
+   buttonIssue="未找到打卡控件";
+  }
   boolean blocked=find("重新定位|"+RANGE_BAD)!=null;
   boolean success=receiptBlocks();
   lastBlock=success?"已出现成功页面":blocked?"页面仍需重新定位":!map&&!inRange?"位置标志未出现":
@@ -970,7 +979,7 @@ public class Flow extends AccessibilityService {
    locating=find(SafetyRule.LOCATING)!=null;
    // Returning from a receipt can expose the previous range result before the map refreshes.
    if(pass.returned&&outside)awaitRange=true;
-   if(pass.returned&&!locating&&relocateIfVisible(pass)){
+   if(!locating&&relocateIfVisible(pass)){
     awaitRange=false;stable=0;
     pause(300);continue;
    }
@@ -1117,7 +1126,7 @@ public class Flow extends AccessibilityService {
  void runTask(int mode,String title){runTask(mode,title,null);}
  void runTask(int mode,String title,Retry.Ticket cycle){
   if(!busy.compareAndSet(false,true)){
-   if(cycle!=null)Retry.finish(this,cycle,false,false,"已有任务执行中");
+   if(cycle!=null)Retry.finish(this,cycle,false,false,"已有任务执行中",RunHistory.capture(this,"准备",0,cycle.verify,cycle.job.optLong("delay",-1),new long[0]));
    else Timer.log(this,title+" · 已跳过","已有任务执行中",false);
    return;
   }
@@ -1125,7 +1134,7 @@ public class Flow extends AccessibilityService {
   learned.clear();calibrated=0;priorReceipt=null;submittedAt=0;
   runningMonitor=monitor=(mode==0||mode==6||mode==8||mode==9||mode==Observation.MODE)?new Monitor(this,mode):null;
   new Thread(()->{
-   trace=new StringBuilder();last=SystemClock.elapsedRealtime();boolean success=false,ownsLocation=true;
+   trace=new StringBuilder();last=SystemClock.elapsedRealtime();stageStart=last;spans=new long[Diagnosis.STAGES.length];long started=last;boolean success=false,ownsLocation=true;
    String fp=mode==Observation.MODE?"":SetupCheck.fingerprint(this);
    boolean initiallyLocked=getSystemService(KeyguardManager.class).isDeviceLocked();
    boolean genuine=mode==1?!getSystemService(PowerManager.class).isInteractive():
@@ -1194,6 +1203,10 @@ public class Flow extends AccessibilityService {
     step("中止阶段 · "+stage+"\n原因 · "+reason);
    }
    finally{
+    measure();
+    org.json.JSONObject snapshot=RunHistory.capture(this,stage,stageStart-started,
+     (monitor!=null&&monitor.submitted)||(cycle!=null&&cycle.verify),cycle==null?-1:cycle.job.optLong("delay",-1),spans);
+    Retry.put(snapshot,"accepted",trace.indexOf("系统已接受请求，等待得力e+结果页")>=0);
     if(mockStarted&&ownsLocation){
      try{MockLocation.stop();step(MockLocation.pending(this)?"停止内置模拟定位失败，请恢复模拟权限后清理":"已停止内置模拟定位");}
      catch(Exception ex){try{MockLocation.stop();}catch(Exception ignored){}step("停止内置模拟定位失败");}
@@ -1225,9 +1238,9 @@ public class Flow extends AccessibilityService {
     Timer.p(this).edit().remove("unfinishedStage").apply();
     runningMonitor=null;monitor=null;ticket=null;
     busy.set(false);
-    if(cycle!=null){Retry.finish(this,cycle,success,cancelled,detail);return;}
+    if(cycle!=null){Retry.finish(this,cycle,success,cancelled,detail,snapshot);return;}
     String completion=mode==Observation.MODE?" · 观察结束":" · 完成";
-    Timer.log(this,title+(cancelled?" · 已停止":success?completion:" · 失败"),detail,success);
+    Timer.record(this,title+(cancelled?" · 已停止":success?completion:" · 失败"),detail,success,true,snapshot);
     if((mode==9||mode==10)&&!cancelled&&active==this&&Controls.foreground(this)&&DisplayWake.on(this)
        &&!getSystemService(KeyguardManager.class).isKeyguardLocked()){
      try{startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

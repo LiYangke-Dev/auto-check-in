@@ -17,7 +17,7 @@ class BellSettings {
   m=activity;ranges=Bell.ranges(m);
   ScrollView scroll=new ScrollView(m);
   form=m.stack(false);form.setPadding(m.dp(20),m.dp(6),m.dp(20),m.dp(12));scroll.addView(form);
-  dlg=new AlertDialog.Builder(m).setTitle("失败响铃").setView(scroll).setPositiveButton("完成",null).create();
+  dlg=new Popup(m).setTitle("失败响铃").setView(scroll).setPositiveButton("完成",null).create();
   dlg.setOnDismissListener(d->m.draw());
   render();dlg.show();
  }

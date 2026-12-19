@@ -56,8 +56,22 @@ public class Timer extends BroadcastReceiver {
    if(once==0||once>now||now-once>=60000)set(c,Plan.nextAlarm(first,once,now));
    backup(c,first);
    Protection.schedule(c,first);
+   PlanRecovery.schedule(c,first);
   }
   if(!Retry.ids(c).isEmpty())Retry.pump(c);
+ }
+ static synchronized void recoverFromJob(Context c,long expected){
+  JSONArray tasks=list(c,"tasks");
+  long now=System.currentTimeMillis();
+  for(int i=0;i<tasks.length();i++){
+   JSONObject task=tasks.optJSONObject(i);
+   if(task==null)continue;
+   long next=task.optLong("next");
+   if(ProtectionRule.recoverable(now,expected,next,Plan.cutoff(next,finish(task)),task.optBoolean("on"))){
+    refresh(c,false,true);
+    return;
+   }
+  }
  }
  static void schedule(Context c,long t,PendingIntent pi){
   if(visibleAlarm(c,t,pi))return;
@@ -115,6 +129,11 @@ public class Timer extends BroadcastReceiver {
     String kind=j.optString("kind",RunType.ORIGINAL),pkg=j.optString("package","");
     String label=fmt(t,"MM/dd HH:mm");
     long end=Plan.cutoff(t,finish(j));
+    p(c).edit().putLong("alarmLag",Math.max(0,now-t)).apply();
+    if(!Plan.inside(now,t,end)||!RunType.supported(kind,pkg)){
+     JSONObject missed=new JSONObject();Retry.put(missed,"scheduled",t);
+     Retry.put(missed,"reason",now>=end?6:0);RunHistory.saveRun(c,missed,3);
+    }
     if(Plan.inside(now,t,end)){
      if(!RunType.supported(kind,pkg))log(c,label+" · 未执行","任务类型无效，请重新设置",false);
      else if(!dueTargets.add(RunType.key(kind,pkg)))record(c,label+" · 已合并","多个任务同时到期，只执行一次。",true,false);
@@ -142,6 +161,7 @@ public class Timer extends BroadcastReceiver {
   Retry.pump(c);
   backup(c,firstTask);
   Protection.schedule(c,firstTask);
+  PlanRecovery.schedule(c,firstTask);
  }
  public void onReceive(Context c,Intent i){
   if(Protection.ACTION.equals(i.getAction())){Protection.inspect(c,i.getLongExtra("due",0),goAsync());return;}
@@ -151,6 +171,8 @@ public class Timer extends BroadcastReceiver {
    Report.event(c,20);
    if(p(c).getLong("trialDue",0)>0)new Trial().onReceive(c,i);
   }
+  if(Intent.ACTION_TIME_CHANGED.equals(i.getAction())||Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()))
+   {PlanRecovery.schedule(c,Long.MAX_VALUE);AccessCheck.schedule(c,Long.MAX_VALUE);}
   refresh(c,Intent.ACTION_TIMEZONE_CHANGED.equals(i.getAction()));}
  static void start(Context c,int mode,String title){
   Context app=c.getApplicationContext();
@@ -170,8 +192,14 @@ public class Timer extends BroadcastReceiver {
  }
  static void log(Context c,String title,String detail,boolean ok){record(c,title,detail,ok,true);}
  static synchronized void record(Context c,String title,String detail,boolean ok,boolean announce){
+  record(c,title,detail,ok,announce,null);
+ }
+ static synchronized void record(Context c,String title,String detail,boolean ok,boolean announce,JSONObject snapshot){
   JSONArray a=list(c,"logs"),b=new JSONArray();
-  b.put(new JSONArray().put(fmt(System.currentTimeMillis(),"MM/dd HH:mm:ss")).put(title).put(detail).put(ok));
+  JSONArray row=new JSONArray().put(fmt(System.currentTimeMillis(),"MM/dd HH:mm:ss")).put(title).put(detail).put(ok);
+  if(snapshot!=null)row.put(snapshot);
+  b.put(row);
+  if(InsightRule.newFailure(title,detail,ok))p(c).edit().putBoolean("unreadFailure",true).apply();
   for(int i=0;i<Math.min(99,a.length());i++)b.put(a.opt(i));
   int n=p(c).getInt("notice",1);
   p(c).edit().putString("logs",b.toString()).commit();

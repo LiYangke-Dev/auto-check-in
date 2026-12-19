@@ -42,12 +42,43 @@ final class Access {
   return problem.isEmpty()?"无障碍服务已重新连接，请检查本次运行结果。":problem;
  }
  static void changed(Context c,boolean live){
-  p(c).edit().putLong(live?"lastBound":"lastUnbound",System.currentTimeMillis()).apply();
+  if(live){AccessHistory.connected(c);restored(c);}
+  else {
+   AccessHistory.lost(c);
+   Context app=c.getApplicationContext();
+   Retry.main.postDelayed(()->missing(app),12000);
+  }
   Retry.main.post(()->{
    if(live&&p(c).getBoolean("privacy1",false)&&Preflight.check(c).first==null)Protection.clear(c);
    Main m=Main.visible.get();
    if(m!=null&&(m.tab==0||m.tab==2)){m.draw();if(live)m.probeWindow(0);}
   });
+ }
+ static void restored(Context c){
+  SharedPreferences v=p(c);
+  if(v.getBoolean("accessIncident",false)&&live()!=null)AccessHistory.connected(c);
+  if(v.contains("accessReminder"))v.edit().remove("accessReminder").apply();
+  try{c.getSystemService(android.app.NotificationManager.class).cancel(648);}catch(RuntimeException ignored){}
+ }
+ static void missing(Context c){
+  if(!p(c).getBoolean("privacy1",false)||live()!=null||!selected(c))return;
+  AccessHistory.lost(c);remind(c);
+ }
+ static void remind(Context c){
+  SharedPreferences pref=p(c);
+  long now=System.currentTimeMillis();
+  if(!pref.getBoolean("privacy1",false)||pref.getInt("notice",1)==0||!selected(c)
+    ||now-pref.getLong("accessReminder",0)<3600000)return;
+  try{
+   channel(c);
+   android.app.PendingIntent pi=android.app.PendingIntent.getActivity(c,648,
+    new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),android.app.PendingIntent.FLAG_IMMUTABLE);
+   c.getSystemService(android.app.NotificationManager.class).notify(648,new android.app.Notification.Builder(c,"result")
+    .setSmallIcon(R.drawable.clock).setContentTitle("无障碍服务需要检查")
+    .setContentText("已开启但暂不可用，点此进入系统设置重新开启").setContentIntent(pi)
+    .setAutoCancel(true).setTimeoutAfter(3600000).build());
+   pref.edit().putLong("accessReminder",now).apply();
+  }catch(RuntimeException ignored){}
  }
  static String details(Context c){
   long bound=p(c).getLong("lastBound",0),lost=p(c).getLong("lastUnbound",0);

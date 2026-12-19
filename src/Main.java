@@ -14,13 +14,44 @@ import static com.autocheck.app.Timer.*;
 
 public class Main extends Activity {
  int bg,card,ink,muted,blue,pale,tab;
- boolean dark;
+ boolean dark,calendarMode;
+ int lastTab=-1,scene=-1,monthOffset;
+ Typeface digits;
+ android.animation.ObjectAnimator breath;
+ int sceneNow(){return InsightRule.scene(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),p(this).getBoolean("dynamic",true),dark);}
+ void buzz(View v){if(p(this).getBoolean("haptics",true))v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
+ void spring(View v){
+  v.setOnTouchListener((button,e)->{
+   int action=e.getActionMasked();
+   if(action==0)button.animate().scaleX(.96f).scaleY(.96f).setDuration(80).start();
+   if(action==1||action==3)button.animate().scaleX(1).scaleY(1).setDuration(210).setInterpolator(new android.view.animation.OvershootInterpolator()).start();
+   return false;
+  });
+ }
+ void toggle(String key,String title){
+  boolean on=p(this).getBoolean(key,true);
+  option(title,on?"已开启":"已关闭",()->{
+   p(this).edit().putBoolean(key,!on).apply();draw();
+  });
+ }
+ void deleteTask(String uid){
+  new Popup(this).setTitle("删除定时任务？").setMessage("本轮重试也将停止。").setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{
+   synchronized(Timer.class){
+    JSONArray a=list(this,"tasks");
+    for(int i=0;i<a.length();i++)if(uid.equals(a.optJSONObject(i).optString("uid"))){
+     Retry.cancel(this,uid);a.remove(i);save(this,a);refresh(this,false);break;
+    }
+   }
+   draw();
+  }).show();
+ }
  Bitmap landscape;
  int logFilter;
  SpectrumBar taskProgress;
  ScrollView settingsScroll;int restoreSettingsY;
- final String[] themes={"跟随系统","白昼","黑夜"};
+ final String[] themes={"跟随系统","白昼","黑夜","纯黑 OLED"};
  LinearLayout body,root,settingGroup;
+ Updater updater;
  DeviceSetup setup;boolean homeBusy;long homeTrial,homeOnce;
  JSONArray tasks;
  final String[] ends={"保持当前页面","返回桌面","熄屏锁屏"};
@@ -37,7 +68,7 @@ public class Main extends Activity {
  TextView btn(String s,int color,int back,Runnable fn){
   TextView t=txt(s,15,color,true);t.setGravity(17);t.setMinHeight(dp(48));t.setPadding(dp(12),dp(10),dp(12),dp(10));
   t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(dark?0x22ffffff:0x1883560f),shape(back,12),shape(-1,12)));
-  t.setOnClickListener(v->fn.run());return t;
+  spring(t);t.setOnClickListener(v->fn.run());return t;
  }
  void gap(LinearLayout a,int h){a.addView(new Space(this),dp(h),dp(h));}
  LinearLayout panel(){
@@ -64,11 +95,14 @@ public class Main extends Activity {
  void toast(String t){Toast.makeText(this,t,Toast.LENGTH_LONG).show();}
  protected void onCreate(Bundle b){
   int theme=p(this).getInt("theme",0);
-  dark=theme==2||(theme==0&&(getResources().getConfiguration().uiMode&48)==32);
+  dark=InsightRule.dark(theme,(getResources().getConfiguration().uiMode&48)==32);
   setTheme(dark?R.style.AppThemeDark:R.style.AppThemeLight);
   super.onCreate(b);
+  updater=new Updater(this);
   bg=dark?0xff0c0d10:0xfff7f5ef;card=dark?0xff1a1b20:0xfffffefa;ink=dark?0xfff5f1e8:0xff29251f;
   muted=dark?0xffb2b3bc:0xff69655f;blue=dark?0xffe7c482:0xff85590e;pale=dark?0xff302713:0xfff7e8c8;
+  if(theme==3){bg=0xff000000;card=0xff151515;blue=0xffedcf98;pale=0xff302818;}
+  digits=Typeface.createFromAsset(getAssets(),"digits.ttf");
   getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(card);
   getWindow().getDecorView().setSystemUiVisibility(dark?0:8208);
   if(Build.VERSION.SDK_INT>=29)getWindow().getDecorView().setForceDarkAllowed(false);
@@ -123,6 +157,14 @@ public class Main extends Activity {
      if(!readable&&attempt<2){probeWindow(attempt+1);return;}
      if(f!=Flow.active&&f!=null)return;
      boolean unclear=f!=null&&!readable;
+     if(unclear&&attempt==2&&DisplayWake.on(this)&&!getSystemService(KeyguardManager.class).isKeyguardLocked()){
+      f.refreshConnection();probeWindow(3);return;
+     }
+     if(readable)Access.restored(this);
+     else if(Access.selected(this)&&DisplayWake.on(this)&&!getSystemService(KeyguardManager.class).isKeyguardLocked()){
+      if(attempt<5){probeWindow(attempt+1);return;}
+      if(f==null)Access.missing(this);else Access.remind(this);
+     }
      if(windowUnclear!=unclear){windowUnclear=unclear;if(tab==0||tab==2)draw();}
     });
    },"AccessProbe").start();
@@ -136,20 +178,32 @@ public class Main extends Activity {
  long nextDay;
  boolean refreshCards;
  final SharedPreferences.OnSharedPreferenceChangeListener cardsChanged=(prefs,key)->{
-  if("logs".equals(key)||"tasks".equals(key))refreshCards=true;
+  if("logs".equals(key)||"tasks".equals(key)||key!=null&&key.startsWith("month."))refreshCards=true;
+  if("unreadFailure".equals(key)&&tab==2)Main.this.statusHandler.post(()->{if(visible.get()==this&&tab==2)draw();});
  };
  final Handler statusHandler=new Handler(android.os.Looper.getMainLooper());
  final Runnable statusTick=new Runnable(){public void run(){
+  if(tab!=1&&scene!=sceneNow())draw();
   if(tab!=2&&(refreshCards||System.currentTimeMillis()>=nextDay))draw();
   if(tab==0&&(homeBusy!=Flow.busy.get()||homeTrial!=p(Main.this).getLong("trialDue",0)
      ||homeOnce!=p(Main.this).getLong("once",0)))draw();
-  if(countdown!=null)updateCountdown();
+
+  if(countdown!=null){if(InsightRule.seconds(deadline-System.currentTimeMillis())!=showSeconds)draw();else updateCountdown();}
   if(setup!=null)setup.update();
-  else if(tab==0&&!Flow.busy.get()&&!displayedAccess.equals(Access.status(Main.this))){draw();probeWindow(0);}
-  statusHandler.postDelayed(this,countdown!=null&&showSeconds?500:1500);
+  else if((tab==0||tab==2)&&!Flow.busy.get()&&!displayedAccess.equals(Access.status(Main.this))){draw();probeWindow(0);}
+  statusHandler.postDelayed(this,countdown!=null&&showSeconds?250:1000);
  }};
- protected void onPause(){p(this).unregisterOnSharedPreferenceChangeListener(cardsChanged);probeGeneration++;visible.clear();statusHandler.removeCallbacks(statusTick);super.onPause();}
- protected void onResume(){super.onResume();p(this).registerOnSharedPreferenceChangeListener(cardsChanged);Trial.reconcile(this);MockLocation.recoverPending(this);refresh(this,false);draw();visible=new java.lang.ref.WeakReference<>(this);statusHandler.removeCallbacks(statusTick);statusHandler.post(statusTick);if(setup!=null)setup.refresh();checkSetup();maybeNews();}
+ @Override public void onWindowFocusChanged(boolean focused){
+  super.onWindowFocusChanged(focused);
+  if(focused&&visible.get()==this&&!Flow.busy.get()&&(windowUnclear||Access.live()==null&&Access.selected(this)))probeWindow(0);
+  if(focused&&updater!=null&&tab==0&&!inspectPending&&newsDialog==null)updater.afterNews();
+ }
+ protected void onPause(){if(breath!=null)breath.cancel();updater.pause();p(this).unregisterOnSharedPreferenceChangeListener(cardsChanged);probeGeneration++;visible.clear();syncMonitor();statusHandler.removeCallbacks(statusTick);super.onPause();}
+ protected void onResume(){super.onResume();p(this).registerOnSharedPreferenceChangeListener(cardsChanged);RunHistory.importLegacy(this);Trial.reconcile(this);MockLocation.recoverPending(this);refresh(this,false);draw();visible=new java.lang.ref.WeakReference<>(this);syncMonitor();statusHandler.removeCallbacks(statusTick);statusHandler.post(statusTick);if(setup!=null)setup.refresh();checkSetup();maybeNews();updater.resume();}
+ void syncMonitor(){
+  Monitor progress=Flow.runningMonitor;
+  if(progress!=null&&!progress.closed)progress.render();
+ }
  void chooseTheme(){choose("theme","外观主题",themes,0);}
  ImageButton headerIcon(int resource,String label,Runnable click){
   ImageButton button=new ImageButton(this);
@@ -162,12 +216,16 @@ public class Main extends Activity {
   return button;
  }
  void draw(){
+  if(breath!=null){breath.cancel();breath=null;}
+  int previous=lastTab;lastTab=tab;
+  boolean slide=previous>=0&&previous!=tab;
+  if(tab==1&&p(this).getBoolean("unreadFailure",false))p(this).edit().putBoolean("unreadFailure",false).apply();
   refreshCards=false;
   java.util.Calendar start=java.util.Calendar.getInstance();
   start.add(java.util.Calendar.DATE,1);start.set(java.util.Calendar.HOUR_OF_DAY,0);
   start.set(java.util.Calendar.MINUTE,0);start.set(java.util.Calendar.SECOND,0);start.set(java.util.Calendar.MILLISECOND,0);
   nextDay=start.getTimeInMillis();
-  countdown=null;taskProgress=null;settingGroup=null;root=stack(false);root.setBackgroundColor(bg);
+  countdown=null;rolling=null;runningStage=null;taskProgress=null;settingGroup=null;root=stack(false);root.setBackgroundColor(bg);
   LinearLayout header=stack(true);header.setPadding(dp(16),dp(8),dp(8),dp(2));
   if(tab==0){
    ImageView brand=new ImageView(this);brand.setImageResource(R.drawable.ic_alarm);brand.setColorFilter(blue);
@@ -188,8 +246,18 @@ public class Main extends Activity {
      new float[]{0,.57f,1},Shader.TileMode.CLAMP));
    });
    flex(header,heading);
-   ImageButton notice=headerIcon(R.drawable.ic_bell,"通知 · 更新内容与打赏",this::showNews);
-   header.addView(notice,dp(48),dp(48));
+   boolean update=updater.badge()||Bulletin.unread(this);
+   ImageButton notice=headerIcon(R.drawable.ic_bell,update?"有新消息，点此查看":"通知 · 更新内容与打赏",updater::bell);
+   FrameLayout bell=new FrameLayout(this);
+   bell.addView(notice,dp(48),dp(48));
+   if(update){
+    View dot=new View(this);
+    dot.setBackground(shape(0xffdc4343,5));
+    FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(9),dp(9),Gravity.TOP|Gravity.END);
+    pos.setMargins(0,dp(6),dp(7),0);
+    bell.addView(dot,pos);
+   }
+   header.addView(bell,dp(48),dp(48));
   }else{
    flex(header,heading);
    if(tab==1){
@@ -208,6 +276,13 @@ public class Main extends Activity {
   body=stack(false);body.setPadding(dp(16),dp(4),dp(16),dp(18));scroll.addView(body);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   if(tab==0)home();else if(tab==1)logs();else settings();
+  if(slide){
+   body.setTranslationX(dp(tab>previous?48:-48));body.animate().translationX(0).setDuration(240).start();
+   for(int i=0;i<Math.min(6,body.getChildCount());i++){
+    View v=body.getChildAt(i);v.setAlpha(0);v.setTranslationY(dp(9));
+    v.animate().translationY(0).alpha(1).setStartDelay(i*12).setDuration(220).start();
+   }
+  }
   LinearLayout nav=stack(true);nav.setBackgroundColor(card);nav.setPadding(dp(10),dp(6),dp(10),dp(6));
   String[] tabs={"任务","记录","设置"};
   int[] marks={R.drawable.ic_calendar,R.drawable.ic_list,R.drawable.ic_gear};
@@ -216,12 +291,24 @@ public class Main extends Activity {
    int tint=selected?blue:muted;
    LinearLayout slot=stack(false);slot.setGravity(Gravity.CENTER);
    LinearLayout pill=stack(false);pill.setGravity(Gravity.CENTER);
-   if(selected)pill.setBackground(shape(pale,19));
+   if(selected){
+    pill.setBackground(shape(pale,19));
+    if(slide){
+     pill.setTranslationX((previous-tab)*(getResources().getDisplayMetrics().widthPixels-dp(20))/3f);
+     pill.animate().translationX(0).setDuration(240).start();
+    }
+   }
    ImageView mark=new ImageView(this);mark.setImageResource(marks[i]);mark.setColorFilter(tint);
-   pill.addView(mark,dp(23),dp(23));
+   FrameLayout icon=new FrameLayout(this);
+   icon.addView(mark,new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));
+   if(i==1&&p(this).getBoolean("unreadFailure",false)){
+    View red=new View(this);red.setBackground(shape(0xffed5548,5));icon.addView(red,new FrameLayout.LayoutParams(dp(8),dp(8),Gravity.END));
+   }
+   pill.addView(icon,dp(34),dp(23));
+   if(selected&&slide){mark.setScaleX(.7f);mark.setScaleY(.7f);mark.animate().scaleX(1).scaleY(1).setDuration(270).setInterpolator(new android.view.animation.OvershootInterpolator(2)).start();}
    TextView label=txt(tabs[i],12,tint,selected);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(2),0,0);pill.addView(label);
    slot.addView(pill,dp(72),dp(51));slot.setSelected(selected);slot.setContentDescription(tabs[i]);
-   slot.setOnClickListener(v->{tab=t;draw();});flex(nav,slot);
+   slot.setOnClickListener(v->{if(tab!=t){buzz(v);tab=t;draw();}});flex(nav,slot);
   }
   root.addView(nav);setContentView(root);if(setup!=null)setup.refresh();
  }
@@ -262,7 +349,8 @@ public class Main extends Activity {
   item.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x26dbb570),shape(fill,16),shape(-1,16)));
   item.setContentDescription(label);item.setOnClickListener(v->action.run());flex(parent,item);return item;
  }
- TextView countdown;
+ TextView countdown,runningStage;
+ TextSwitcher rolling;
  long deadline,shownMinute;
  boolean showSeconds;
  int good(){return dark?0xff87e5a2:0xff107147;}
@@ -270,14 +358,15 @@ public class Main extends Activity {
  int negative(){return dark?0xffffa193:0xffad333a;}
  TextView numberText(String value,int size,int color){
   TextView t=txt(value,size,color,true);
-  t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+  t.setTypeface(digits);
   t.setFontFeatureSettings("tnum");t.setMaxLines(1);
   t.setAutoSizeTextTypeUniformWithConfiguration(12,size,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   return t;
  }
  LinearLayout mountains(boolean compact){
-  if(landscape==null)landscape=BitmapFactory.decodeResource(getResources(),dark?R.drawable.moon_ridge:R.drawable.mountains);
-  LinearLayout box=panel();box.setBackground(new MountainBanner(landscape,dark,dp(19),compact));
+  int nextScene=sceneNow();
+  if(landscape==null||(scene==3)!=(nextScene==3))landscape=BitmapFactory.decodeResource(getResources(),nextScene==3?R.drawable.moon_ridge:R.drawable.mountains);
+  scene=nextScene;LinearLayout box=panel();box.setBackground(new MountainBanner(landscape,dark,dp(19),compact,scene));
   return box;
  }
  TimelineRule.Week week(JSONArray list){
@@ -294,7 +383,8 @@ public class Main extends Activity {
   long left=Math.max(0,(deadline-now+unit-1)/unit);
   if(left==shownMinute)return;
   shownMinute=left;
-  countdown.setText(showSeconds&&left>0?"距执行 "+left+" 秒":TimelineRule.remaining(now,deadline));
+  if(rolling!=null)rolling.setText(String.format(Locale.CHINA,"%02d",left));
+  else countdown.setText(TimelineRule.remaining(now,deadline));
  }
  void todayCard(TimelineRule.Week stats){
   TimelineRule.Result r=stats.today;
@@ -305,7 +395,7 @@ public class Main extends Activity {
   line.addView(mark,dp(23),dp(23));gap(line,10);flex(line,txt("今日任务",15,ink,true));
   line.addView(numberText(stats.todayTime+"  "+TimelineRule.label(r),14,r==TimelineRule.Result.SUCCESS?ink:color));
   gap(line,9);line.addView(txt("›",22,muted,false));box.addView(line);
-  box.setOnClickListener(v->{tab=1;logFilter=1;draw();});
+  box.setOnClickListener(v->{tab=1;calendarMode=false;logFilter=1;draw();});
  }
  void dashboard(long next,long once,long trial){
   boolean testing=trial>0&&trial<next;
@@ -314,10 +404,14 @@ public class Main extends Activity {
   boolean manual="manual".equals(UnlockSettings.mode(this));
   Preflight.Problems missing=Preflight.check(this);
   boolean ready=missing.first==null;
-  boolean warning=!ready||windowUnclear;
+  Preflight.BatteryStatus battery=Preflight.batteryStatus(this);
+  boolean batteryWarning=planned&&battery!=Preflight.BatteryStatus.EXEMPT;
+  boolean warning=!ready||windowUnclear||batteryWarning;
   String state=homeBusy?"正在运行":!ready?"待处理 · "+missing.messages.size()+" 项":windowUnclear?"页面读取待确认":
-   !planned?"基础检查通过":testing?"试运行 · 不提交":next==once?"正式倒计时":manual?"锁屏时需手动解锁":"自动任务已就绪";
-  int tint=homeBusy?blue:warning||manual&&planned?caution():good();
+   batteryWarning?"电池优化待检查":!planned?"基础检查通过":testing?"试运行 · 不提交":next==once?"正式倒计时":manual?"锁屏时需手动解锁":"自动任务已就绪";
+  boolean soon=planned&&InsightRule.seconds(time-System.currentTimeMillis());
+  if(soon&&!homeBusy&&!warning)state="即将执行 · "+(testing?"试运行":"正式任务");
+  int tint=homeBusy?(dark?0xff88bfff:0xff165caa):soon&&!warning?blue:warning||manual&&planned?caution():good();
   LinearLayout hero=mountains(false);hero.setMinimumHeight(dp(180));hero.setGravity(Gravity.CENTER_VERTICAL);
   LinearLayout badge=stack(true);
   ImageView dot=symbol(homeBusy?R.drawable.pulse:warning||manual&&planned?R.drawable.ic_alert:R.drawable.ic_check,dark?bg:-1,tint);
@@ -332,10 +426,25 @@ public class Main extends Activity {
    if(testing)when+=" · 锁屏试运行";
    else if(next==once)when+=" · 正式提交";
    hero.addView(txt(when,17,ink,true));
-   showSeconds=testing||next==once;
-   TextView value=numberText(fmt(time,showSeconds?"HH:mm:ss":"HH:mm"),showSeconds?42:56,blue);
+   showSeconds=soon;
+   TextView value=numberText(fmt(time,testing||next==once?"HH:mm:ss":"HH:mm"),testing||next==once?42:56,blue);
    value.setPadding(0,0,0,0);value.setLetterSpacing(-.035f);hero.addView(value,-1,dp(65));
-   deadline=time;shownMinute=-1;countdown=txt("",14,ink,false);hero.addView(countdown);updateCountdown();
+   deadline=time;shownMinute=-1;countdown=txt("",14,ink,false);
+   if(soon){
+    LinearLayout line=stack(true);hero.addView(line);countdown.setText("距执行 ");line.addView(countdown);
+    rolling=new TextSwitcher(this);
+    rolling.setFactory(()->{TextView v=txt("",18,blue,true);v.setTypeface(digits);v.setGravity(Gravity.CENTER);return v;});
+    android.view.animation.TranslateAnimation enter=new android.view.animation.TranslateAnimation(0,0,dp(22),0);
+    android.view.animation.TranslateAnimation exit=new android.view.animation.TranslateAnimation(0,0,0,-dp(22));
+    enter.setDuration(230);exit.setDuration(230);rolling.setInAnimation(enter);rolling.setOutAnimation(exit);
+    line.addView(rolling,dp(36),-2);line.addView(txt("秒",14,blue,true));
+   }else hero.addView(countdown);
+   updateCountdown();
+   if(soon&&!homeBusy&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+    countdown.setTextColor(blue);
+    breath=android.animation.ObjectAnimator.ofFloat(value,"alpha",1,.68f,1);
+    breath.setDuration(1700);breath.setRepeatCount(-1);breath.start();
+   }
   }else{
    hero.addView(txt(tasks.length()==0?"暂无任务":"全部已暂停",27,blue,true));
    hero.addView(txt(tasks.length()==0?"添加任务，设定运行时间":"打开任务开关即可恢复",14,ink,false));
@@ -343,14 +452,41 @@ public class Main extends Activity {
   hero.setOnClickListener(v->{if(!ready)openGuide();else if(windowUnclear)probeWindow(0);else new Health(this).show();});
   if(homeBusy&&Flow.runningMonitor!=null){
    Monitor monitor=Flow.runningMonitor;
-   if(monitor!=null){taskProgress=new SpectrumBar(this);gap(hero,8);hero.addView(taskProgress,-1,dp(7));taskProgress.update(monitor.percent,monitor.cancelled);}
+   if(monitor!=null){runningStage=txt(monitor.label(),14,tint,true);hero.addView(runningStage);taskProgress=new SpectrumBar(this);gap(hero,8);hero.addView(taskProgress,-1,dp(7));taskProgress.update(monitor.percent,monitor.cancelled);}
   }else if(warning){
    LinearLayout alert=panel(),line=stack(true);
-   flex(line,txt(!ready?missing.messages.get(0):"暂时无法读取当前页面",14,ink,false));gap(line,8);
-   line.addView(btn(!ready?"去处理":"重新检测",blue,pale,()->{if(!ready)openGuide();else probeWindow(0);}));
+   String message,button;
+   Runnable action;
+   if(!ready){
+    message=missing.messages.get(0);
+    boolean access=missing.first==Preflight.Fix.ACCESS;
+    button=access?"无障碍设置":"去处理";
+    action=access?()->open(0):this::openGuide;
+   }else if(windowUnclear){
+    message="暂时无法读取当前页面";
+    button="重新检测";
+    action=()->probeWindow(0);
+   }else{
+    message=battery==Preflight.BatteryStatus.OPTIMIZED?"电池优化未豁免，熄屏时任务可能延迟":"无法读取电池优化状态，请手动核对";
+    button="去设置";
+    action=this::openBatterySettings;
+   }
+   flex(line,txt(message,14,ink,false));gap(line,8);
+   line.addView(btn(button,blue,pale,action));
    alert.addView(line);
   }
-  todayCard(week(list(this,"logs")));
+  JSONArray recent=list(this,"logs");
+  if(!homeBusy)for(int i=0;i<recent.length();i++){
+   JSONArray row=recent.optJSONArray(i);if(row==null||!TimelineRule.include(1,row.optString(1),false))continue;
+   if(InsightRule.newFailure(row.optString(1),row.optString(2),row.optBoolean(3))){
+    LinearLayout error=panel();
+    error.addView(txt("上次任务 · "+row.optString(1),15,negative(),true));
+    error.addView(txt(RunHistory.advice(row),14,ink,false));
+    error.addView(btn("查看记录  ›",negative(),card,()->{tab=1;calendarMode=false;logFilter=0;draw();}));
+   }
+   break;
+  }
+  todayCard(week(recent));
   LinearLayout actions=stack(true);body.addView(actions,-1,-2);gap(body,12);
   shortcut(actions,R.drawable.add_task,"添加任务",blue,card,()->editor(-1));
   boolean on=MockLocation.manual();
@@ -370,7 +506,7 @@ public class Main extends Activity {
    long end=job.optLong("end"),due=job.optLong("next");
    boolean working=Retry.running!=null&&Retry.running.id.equals(uid);
    String status=working?"执行中":due>=end?"等待截止":(job.optBoolean("sent")?"下次核对 ":"下次重试 ")+fmt(due,"HH:mm:ss");
-   row(job.optString("name")+" · "+status,"截止 "+fmt(end,"HH:mm:ss")+"   ·   点按停止本轮",()->new AlertDialog.Builder(this).setMessage("停止本轮重试并取消后续响铃？后续日期仍按计划运行。").setNegativeButton("返回",null).setPositiveButton("停止本轮",(d,x)->{Retry.cancel(this,uid);draw();}).show());
+   row(job.optString("name")+" · "+status,"截止 "+fmt(end,"HH:mm:ss")+"   ·   点按停止本轮",()->new Popup(this).setMessage("停止本轮重试并取消后续响铃？后续日期仍按计划运行。").setNegativeButton("返回",null).setPositiveButton("停止本轮",(d,x)->{Retry.cancel(this,uid);draw();}).show());
   }
   if(Bell.tone!=null)row("停止响铃","点按立即关闭本次铃声",()->{Bell.stop(this);draw();});
   Monitor current=Flow.runningMonitor;
@@ -381,7 +517,7 @@ public class Main extends Activity {
   homeBusy=Flow.busy.get();homeTrial=trialDue;homeOnce=once;
   dashboard(next,once,trialDue);
   if(once>0)row("取消倒计时",fmt(once,"HH:mm:ss")+" 执行正式任务",()->{p(this).edit().remove("once").commit();refresh(this,false);draw();});
-  if(tasks.length()>0){body.addView(txt("定时任务",17,ink,true));gap(body,7);}
+  if(tasks.length()>0){body.addView(txt("定时任务   ·   左滑管理，长按排序",15,ink,true));gap(body,7);}
   for(int i=0;i<tasks.length();i++){
    final int idx=i;JSONObject j=tasks.optJSONObject(i);boolean on=j.optBoolean("on");
    LinearLayout a=panel(),r=stack(true);a.setPadding(dp(16),dp(9),dp(16),dp(8));int from=j.optInt("time"),until=Timer.finish(j);
@@ -389,39 +525,38 @@ public class Main extends Activity {
    r.addView(calendar,dp(24),dp(24));gap(r,10);
    TextView time=txt(clock(from)+" – "+clock(until),24,on?ink:muted,false);
    time.setMaxLines(1);time.setAutoSizeTextTypeUniformWithConfiguration(16,27,1,2);
-   time.setTypeface(Typeface.create("sans-serif-medium",0));flex(r,time);
+   time.setTypeface(digits);flex(r,time);
    Switch sw=new Switch(this);sw.setChecked(on);sw.setContentDescription(time.getText()+" 开关");sw.setMinHeight(dp(48));
    sw.setThumbTintList(android.content.res.ColorStateList.valueOf(on?0xfffff7e7:muted));
    sw.setTrackTintList(android.content.res.ColorStateList.valueOf(on?blue:dark?0xff49494e:0xffd8d5cf));
-   sw.setOnCheckedChangeListener((v,b)->{try{if(!b)Retry.cancel(this,j.optString("uid"));j.remove("skip");j.put("on",b).put("next",0);commit();}catch(Exception e){toast(e.toString());}});
+   sw.setOnCheckedChangeListener((v,b)->{try{if(!b)Retry.cancel(this,j.optString("uid"));j.remove("skip");j.put("on",b).put("next",0);commit(j,false);}catch(Exception e){toast(e.toString());}});
    r.addView(sw);a.addView(r);
-   a.addView(txt(days(j.optInt("days"))+(until<=from?"  ·  次日截止":""),14,on?blue:muted,false));
-   a.addView(txt((j.optBoolean("retry")?"失败后等 "+j.optInt("gap",60)+" 秒重试":"仅运行一次")+(j.optBoolean("sound")?(j.optBoolean("soundFirst")?" · 首次失败响铃":" · 到期响铃")+Bell.taskSeconds(this,j)+" 秒":""),13,muted,false));
+   a.addView(txt("↻  "+days(j.optInt("days"))+(until<=from?"  ·  次日截止":""),14,on?blue:muted,false));
+   a.addView(txt((j.optBoolean("retry")?"⟳  失败后等 "+j.optInt("gap",60)+" 秒重试":"仅运行一次")+(j.optBoolean("sound")?(j.optBoolean("soundFirst")?" · ♫ 首次失败响铃":" · ♫ 到期响铃")+Bell.taskSeconds(this,j)+" 秒":""),13,muted,false));
    if(on){
     long skip=j.optLong("skip");boolean undo=Plan.canUndo(System.currentTimeMillis(),skip);
     long when=undo?skip:j.optLong("next");
     TextView onceButton=btn(undo?"撤销跳过 · "+fmt(when,"MM月dd日 HH:mm"):"跳过下一次 · "+fmt(when,"MM月dd日"),blue,card,()->{
      String q=undo?"恢复 "+fmt(when,"MM月dd日 HH:mm")+" 的任务？":"仅跳过 "+fmt(when,"MM月dd日 HH:mm")+" 这一次？当天这轮不执行也不响铃，之后自动恢复。";
-     new AlertDialog.Builder(this).setTitle(undo?"撤销跳过":"跳过下一次").setMessage(q).setNegativeButton("取消",null).setPositiveButton(undo?"恢复":"确认跳过",(d,x)->{
+     new Popup(this).setTitle(undo?"撤销跳过":"跳过下一次").setMessage(q).setNegativeButton("取消",null).setPositiveButton(undo?"恢复":"确认跳过",(d,x)->{
       if(!Timer.skipOnce(this,j.optString("uid"),when,undo))toast("计划已变化，请查看最新时间");draw();
      }).show();
     });onceButton.setTextSize(13);onceButton.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);onceButton.setPadding(0,0,0,0);a.addView(onceButton,-1,-2);
    }
    a.setOnClickListener(v->editor(idx));
+   new TaskSwipe(this,a,idx,j.optString("uid"));
   }
  }
- void commit(){
-  JSONArray current=list(this,"tasks");
-  for(int i=0;i<tasks.length();i++){
-   JSONObject j=tasks.optJSONObject(i);
-   if(j.optLong("next")==0)continue;
-   for(int k=0;k<current.length();k++){
-    JSONObject other=current.optJSONObject(k);
-    if(other.optString("uid").equals(j.optString("uid"))&&other.optLong("next")>j.optLong("next"))
-     Retry.put(j,"next",other.optLong("next"));
-   }
+ void commit(JSONObject edited,boolean adding)throws JSONException{
+  synchronized(Timer.class){
+   JSONArray latest=list(this,"tasks");int idx=-1;
+   for(int i=0;i<latest.length();i++)if(latest.getJSONObject(i).getString("uid").equals(edited.getString("uid"))){idx=i;break;}
+   if(adding&&idx<0)latest.put(edited);
+   else if(!adding&&idx>=0)latest.put(idx,edited);
+   else {toast("任务已变化，请重新编辑");draw();return;}
+   save(this,latest);refresh(this,false);
   }
-  save(this,tasks);refresh(this,false);draw();
+  draw();
  }
  EditText number(String value){EditText e=new EditText(this);e.setInputType(2);e.setText(value);e.setSelectAllOnFocus(true);return e;}
  void editor(int idx){
@@ -481,11 +616,11 @@ public class Main extends Activity {
    durationButton.setText("响铃时长  ·  "+(length[0]==0?labels[0]:length[0]+" 秒"));
    help.setText(when[0]==1?"每轮只响一次，重试和截止时不再重复提醒。":"截止前未确认成功才响，重试期间不响。");
   };
-  timing.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("响铃时机").setSingleChoiceItems(
+  timing.setOnClickListener(v->new Popup(this).setTitle("响铃时机").setSingleChoiceItems(
    new String[]{"截止仍未成功才响","首次失败就响"},when[0],(d,i)->{when[0]=i;updateSound.run();d.dismiss();}).show());
   durationButton.setOnClickListener(v->{
    int current=0;for(int i=0;i<durations.length;i++)if(length[0]==durations[i])current=i;
-   new AlertDialog.Builder(this).setTitle("响铃时长").setSingleChoiceItems(labels,current,(d,i)->{
+   new Popup(this).setTitle("响铃时长").setSingleChoiceItems(labels,current,(d,i)->{
     length[0]=durations[i];updateSound.run();d.dismiss();
    }).show();
   });
@@ -502,8 +637,8 @@ public class Main extends Activity {
    if(on)sc.post(()->sc.smoothScrollTo(0,form.getHeight()));
   });
   retry.setOnCheckedChangeListener((v,on)->options.setVisibility(on?0:8));
-  AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(idx<0?"添加任务":"编辑任务").setView(sc).setNegativeButton("取消",null).setPositiveButton("保存",null);
-  if(idx>=0)b.setNeutralButton("删除",(d,x)->new AlertDialog.Builder(this).setMessage("删除这个任务？").setNegativeButton("取消",null).setPositiveButton("删除",(dd,xx)->{Retry.cancel(this,j.optString("uid"));tasks.remove(idx);commit();}).show());
+  AlertDialog.Builder b=new Popup(this).sheet().setTitle(idx<0?"添加任务":"编辑任务").setView(sc).setNegativeButton("取消",null).setPositiveButton("保存",null);
+  if(idx>=0)b.setNeutralButton("删除",(d,x)->deleteTask(j.optString("uid")));
   AlertDialog dlg=b.show();
   dlg.getButton(-1).setOnClickListener(v->{
    try{
@@ -526,14 +661,14 @@ public class Main extends Activity {
     Retry.cancel(this,j.optString("uid"));
     j.put("retry",retry.isChecked());
     j.remove("skip");j.put("time",m[0]).put("days",mask).put("on",j.optBoolean("on",true)).put("next",0);
-    if(idx<0)tasks.put(j);dlg.dismiss();commit();
+    dlg.dismiss();commit(j,idx<0);
    }catch(Exception e){toast("无法保存，请检查时间设置");}
   });
  }
  void diagnostics(){
-  new AlertDialog.Builder(this).setTitle("检查与诊断").setItems(new String[]{"故障排查","连接记录","诊断报告"},(d,i)->{
+  new Popup(this).setTitle("检查与诊断").setItems(new String[]{"故障排查","连接记录","诊断报告"},(d,i)->{
    if(i==0)Report.troubleshoot(this);
-   if(i==1)new AlertDialog.Builder(this).setTitle("无障碍 · "+Access.status(this))
+   if(i==1)new Popup(this).setTitle("无障碍 · "+Access.status(this))
     .setMessage("连接记录 · 最新在前\n\n"+Report.timeline(this,40)).setPositiveButton("关闭",null).show();
    if(i==2)Report.preview(this);
   }).show();
@@ -561,12 +696,14 @@ public class Main extends Activity {
   }
   if(stats.verify>0)days.addView(txt("待核对 "+stats.verify+" 次",12,caution(),true));
   box.addView(days);
-  box.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("统计说明")
+  box.setOnClickListener(v->new Popup(this).setTitle("统计说明")
    .setMessage("仅统计最近 100 条记录中近 7 天的定时任务，按计划时间归类。重试不重复计数。成功率仅使用明确完成或失败的任务。\n\n圆点从左到右为六天前至今天。红色表示当天有失败，橙色表示待核对，绿色表示已完成，灰色表示暂无结果。")
    .setPositiveButton("知道了",null).show());
  }
  void logs(){
   JSONArray records=list(this,"logs");
+  body.addView(btn(calendarMode?"切换至列表  ›":"日历与月报  ›",blue,pale,()->{calendarMode=!calendarMode;draw();}));gap(body,12);
+  if(calendarMode){new MonthView(this);return;}
   weekly(week(records));
   LinearLayout filters=stack(true);filters.setBackground(shape(dark?card:0xffeadeca,14));
   filters.setPadding(dp(3),dp(3),dp(3),dp(3));
@@ -632,9 +769,10 @@ public class Main extends Activity {
   TextView result=txt(outcome,13,tint,true);line.addView(result);line.addView(txt(" ›",20,muted,false));
   line.setOnClickListener(v->{
    String detail=entry.optString(2);
-   AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(title).setPositiveButton("关闭",null);
+   AlertDialog.Builder dialog=new Popup(this).setTitle(title).setPositiveButton("关闭",null);
    if(!ok){
-    detail="处理建议\n"+ProtectionRule.advice(title,detail)+"\n\n运行详情\n"+detail;
+    detail=RunHistory.advice(entry)+"\n\n现场状态\n"+RunHistory.safe(entry.optJSONObject(4))+"\n\n运行详情\n"+detail;
+    dialog.setNegativeButton("复制诊断",(d,i)->RunHistory.copy(this,entry));
     dialog.setNeutralButton("检查当前设置",(d,i)->openGuide());
    }
    dialog.setMessage(detail).show();
@@ -643,20 +781,20 @@ public class Main extends Activity {
  }
  void trialMenu(){
   if(p(this).getLong("trialDue",0)==0){Trial.choose(this);return;}
-  new AlertDialog.Builder(this).setMessage("取消这次锁屏试运行？")
+  new Popup(this).setMessage("取消这次锁屏试运行？")
    .setPositiveButton("取消试运行",(d,i)->{Trial.cancel(this);draw();if(setup!=null)setup.refresh();})
    .setNegativeButton("保留",null).show();
  }
  void runMenu(){
   String trial=p(this).getLong("trialDue",0)>0?"取消锁屏试运行":"锁屏试运行 · 不提交";
-  new AlertDialog.Builder(this).setTitle("手动运行").setItems(new String[]{"试运行至打卡页 · 不提交",trial,"立即运行 · 正式提交","倒计时 · 正式提交"},(d,i)->{
+  new Popup(this).setTitle("手动运行").setItems(new String[]{"试运行至打卡页 · 不提交",trial,"立即运行 · 正式提交","倒计时 · 正式提交"},(d,i)->{
    if(i==1)trialMenu();else runItem(i==0?2:i-2);
   }).setNeutralButton("手动任务响铃",(d,i)->new BellSettings(this)).setNegativeButton("关闭",null).show();
  }
  boolean readyToRun(){
   Preflight.Problems issues=Preflight.check(this);
   if(issues.first==null)return true;
-  new AlertDialog.Builder(this).setTitle("运行前请先检查").setMessage(issues.messages.get(0))
+  new Popup(this).setTitle("运行前请先检查").setMessage(issues.messages.get(0))
    .setPositiveButton("去处理",(d,i)->fixFirst(issues.first)).setNegativeButton("取消",null).show();
   return false;
  }
@@ -669,8 +807,8 @@ public class Main extends Activity {
   String[] categories={"亮屏与解锁","应用与地图","通知与定时"};
   int[][] indices={{3,4,7,13},{6,12},{8,10,11}};
   String[][] labels={{"测试亮屏 · 5 秒后","测试解锁 · 5 秒后","测试熄屏","检测图案锁屏页 · 5 秒后上滑，不输入"},{"打开得力e+","检测地图网络"},{"测试通知","测试运行进度 · 10 秒","定时自检 · 15 秒"}};
-  new AlertDialog.Builder(this).setTitle("选择测试项目").setItems(categories,(d,i)->
-   new AlertDialog.Builder(this).setTitle(categories[i]).setItems(labels[i],(dd,k)->runItem(indices[i][k])).show()).show();
+  new Popup(this).setTitle("选择测试项目").setItems(categories,(d,i)->
+   new Popup(this).setTitle(categories[i]).setItems(labels[i],(dd,k)->runItem(indices[i][k])).show()).show();
  }
  void runItem(final int i){
   if(i==13){WakeTest.plan(this,false,true);return;}
@@ -678,8 +816,8 @@ public class Main extends Activity {
   if(i==12){Preflight.probe(this);return;}
   String[] items={"立即运行","倒计时","试运行至打卡页面，不提交","测试亮屏","测试解锁",null,"打开得力e+","测试熄屏","测试通知",null,"测试运行进度（10 秒）","定时自检"};
 
-   if(i==0)new AlertDialog.Builder(this).setMessage("将正式提交打卡。即使此前已成功，本次也会尝试再次打卡。").setPositiveButton("立即运行",(dd,x)->start(this,0,"手动运行")).setNegativeButton("取消",null).show();
-   else if(i==1){EditText e=number("5");new AlertDialog.Builder(this).setTitle("倒计时 · 正式提交").setMessage("输入秒数，开始后将覆盖原倒计时。到时会正式提交，允许重复打卡。").setView(e).setPositiveButton("开始",(dd,x)->{
+   if(i==0)new Popup(this).setMessage("将正式提交打卡。即使此前已成功，本次也会尝试再次打卡。").setPositiveButton("立即运行",(dd,x)->start(this,0,"手动运行")).setNegativeButton("取消",null).show();
+   else if(i==1){EditText e=number("5");new Popup(this).setTitle("倒计时 · 正式提交").setMessage("输入秒数，开始后将覆盖原倒计时。到时会正式提交，允许重复打卡。").setView(e).setPositiveButton("开始",(dd,x)->{
     try{int s=Integer.parseInt(e.getText().toString());if(s<1||s>86400)throw new Exception();p(this).edit().putLong("once",System.currentTimeMillis()+s*1000L).commit();refresh(this,false);draw();}catch(Exception ex){toast("请输入 1–86400 秒");}
    }).setNegativeButton("取消",null).show();}
    else if(i==11)AlarmCheck.test(this);
@@ -689,8 +827,16 @@ public class Main extends Activity {
    else if(i==2||i==6||i==7)start(this,i==2?6:i-2,items[i]);
  }
  void choose(String key,String name,String[] values,int def){
-  new AlertDialog.Builder(this).setTitle(name).setSingleChoiceItems(values,p(this).getInt(key,def),(d,x)->{
-   p(this).edit().putInt(key,x).apply();d.dismiss();if(key.equals("theme")){recreate();return;}draw();
+  new Popup(this).setTitle(name).setSingleChoiceItems(values,p(this).getInt(key,def),(d,x)->{
+   p(this).edit().putInt(key,x).apply();
+   if(key.equals("progressStyle")){
+    if(!InsightRule.notifyProgress(x))getSystemService(NotificationManager.class).cancel(Monitor.NOTICE);
+    for(String uid:Retry.ids(this)){
+     JSONObject j=Retry.get(this,uid);
+     if(j!=null&&(Retry.running==null||!Retry.running.id.equals(uid)))RetryNotice.show(this,uid,j);
+    }
+   }
+   d.dismiss();if(key.equals("theme")){recreate();return;}draw();
    if(key.equals("notice")&&x!=0&&!notifications())open(2);
   }).show();
  }
@@ -700,7 +846,7 @@ public class Main extends Activity {
   return n.areNotificationsEnabled()&&result!=null&&result.getImportance()>0;
  }
  void viewMode(){
-  new AlertDialog.Builder(this).setTitle("控件兼容模式").setSingleChoiceItems(
+  new Popup(this).setTitle("控件兼容模式").setSingleChoiceItems(
    new String[]{"标准 · 默认范围","增强 · 更多控件，可能稍慢"},Flow.enhanced(this)?1:0,(d,i)->{
     d.dismiss();
     if(Flow.busy.get()){toast("请等任务结束后切换");return;}
@@ -715,15 +861,18 @@ public class Main extends Activity {
    }).setNegativeButton("取消",null).show();
  }
  void settings(){
+  displayedAccess=Access.status(this);
   Preflight.Problems checks=Preflight.check(this);
-  boolean ready=checks.first==null&&!windowUnclear;
+  Preflight.BatteryStatus battery=Preflight.batteryStatus(this);
+  boolean exempt=battery==Preflight.BatteryStatus.EXEMPT;
+  boolean ready=checks.first==null&&!windowUnclear&&exempt;
   LinearLayout banner=mountains(true),line=stack(true),copy=stack(false);
   ImageView mark=symbol(ready?R.drawable.ic_check:R.drawable.ic_alert,dark?bg:-1,ready?good():caution());
   mark.setPadding(dp(7),dp(7),dp(7),dp(7));line.addView(mark,dp(36),dp(36));gap(line,12);
-  copy.addView(txt(ready?"运行环境正常":checks.first==null?"页面读取待确认":"还有 "+checks.messages.size()+" 项待处理",17,ink,true));
-  copy.addView(txt(ready?"必要配置已完成":checks.first==null?"返回任务页重新检测":checks.messages.get(0),13,ink,false));
+  copy.addView(txt(ready?"运行环境正常":checks.first!=null?"还有 "+checks.messages.size()+" 项待处理":windowUnclear?"页面读取待确认":"电池优化待检查",17,ink,true));
+  copy.addView(txt(ready?"必要配置已完成":checks.first!=null?checks.messages.get(0):windowUnclear?"返回任务页重新检测":"电池优化"+battery.label+"，点此查看",13,ink,false));
   flex(line,copy);banner.addView(line);banner.setOnClickListener(v->{
-   if(ready)new Health(this).show();else if(checks.first!=null)openGuide();else{tab=0;draw();probeWindow(0);}
+   if(ready)new Health(this).show();else if(checks.first!=null)openGuide();else if(windowUnclear){tab=0;draw();probeWindow(0);}else openBatterySettings();
   });
   section("常用设置");
   boolean target=MockLocation.hasTarget(this);
@@ -732,29 +881,33 @@ public class Main extends Activity {
   option("通知与提醒",notices[p(this).getInt("notice",1)],()->settingsMenu("通知与提醒",
    new String[]{"何时通知","运行进度"},new Runnable[]{
     ()->choose("notice","运行结果通知",notices,1),
-    ()->choose("progressStyle","运行进度",new String[]{"通知栏进度条","通知栏和顶部流动彩条（触摸穿透）"},ProgressRule.DEFAULT_STYLE)}));
+    ()->choose("progressStyle","运行进度",new String[]{"通知栏进度条","通知栏和顶部流动彩条（触摸穿透）","关闭运行进度通知"},ProgressRule.DEFAULT_STYLE)}));
   int end=p(this).getInt("end",0);
   option("签到成功后",ends[end>=0&&end<ends.length?end:0],()->choose("end","正式签到成功后",ends,0));
   section("自动化与安全");
   boolean[] granted=checks();
   permissionRow(names[0],Access.status(this),granted[0],()->open(0));
+  permissionRow("电池优化",battery.label,exempt,this::openBatterySettings);
+  option("后台健康检查","状态与建议",()->new Health(this).show());
   option("权限与后台",permissionsExpanded?"收起":"查看",()->{permissionsExpanded=!permissionsExpanded;draw();});
   if(permissionsExpanded)permissionDetails(granted);
   option("核验登录",ProtectionRule.verifiedBefore(System.currentTimeMillis(),p(this).getLong("loginChecked",0))?"自动复查":"首次核验",this::verifyLogin);
   section("更多");
   option("外观主题",themes[p(this).getInt("theme",0)],this::chooseTheme);
+  toggle("dynamic","山景随时间变化");
+  toggle("haptics","导航与排序触感");
   option("设备与流程测试","不提交",this::testMenu);
   option("高级设置","定位与控件",this::advancedSettings);
   option("使用帮助","引导与文档",()->settingsMenu("使用帮助",new String[]{"新手引导","使用文档","故障排查"},
    new Runnable[]{this::openGuide,()->Manual.show(this),()->Report.troubleshoot(this)}));
-  option("关于 AutoCheckIn",AppVersion.NAME,()->settingsMenu("关于 AutoCheckIn",new String[]{"更新内容","隐私说明与使用风险","支持开发者"},
-   new Runnable[]{this::showNews,()->Info.show(this,false),this::showSupport}));
+  option("关于 AutoCheckIn",AppVersion.NAME,()->settingsMenu("关于 AutoCheckIn",new String[]{"检查更新","更新内容","隐私说明与使用风险","支持开发者"},
+   new Runnable[]{()->updater.check(true),this::showNews,()->Info.show(this,false),this::showSupport}));
   settingGroup=null;
   TextView footer=txt("LiYangke-Dev  ·  AAAsuperman",12,muted,false);footer.setGravity(Gravity.CENTER);body.addView(footer);
  }
  boolean permissionsExpanded;
  void settingsMenu(String title,String[] choices,Runnable[] actions){
-  new AlertDialog.Builder(this).setTitle(title).setItems(choices,(d,i)->actions[i].run()).setNegativeButton("关闭",null).show();
+  new Popup(this).setTitle(title).setItems(choices,(d,i)->actions[i].run()).setNegativeButton("关闭",null).show();
  }
  void permissionDetails(boolean[] granted){
   permissionRow(names[3],"按需查看",null,()->open(3));
@@ -778,7 +931,7 @@ public class Main extends Activity {
   content.setPadding(dp(22),dp(12),dp(22),dp(4));scroll.addView(content);
   TextView copy=txt(message,15,ink,false);copy.setLineSpacing(dp(3),1);
   content.addView(copy,-1,-2);gap(content,14);
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(scroll).setNegativeButton(close,null).create();
+  AlertDialog dialog=new Popup(this).setTitle(title).setView(scroll).setNegativeButton(close,null).create();
   content.addView(btn(action,supportInk(),supportFill(),()->{dialog.dismiss();next.run();}),-2,-2);
   dialog.show();return dialog;
  }
@@ -805,7 +958,9 @@ public class Main extends Activity {
   shell.addView(head,-1,-2);
   ScrollView scroll=new ScrollView(this);scroll.addView(items);
   items.setPadding(dp(8),dp(18),dp(8),dp(8));
-  newsItem(items,R.drawable.ic_bell,blue,pale,"启动通知已恢复","点桌面图标打开应用时显示本次更新。关闭后可点任务页右上角的铃铛再次查看。");
+  newsItem(items,R.drawable.ic_calendar,blue,pale,"日历与月报","记录页可按天查看定时任务，失败详情支持复制脱敏诊断。");
+  gap(items,12);
+  newsItem(items,R.drawable.ic_bell,blue,pale,"应用内更新","每天打开应用时自动检查一次 GitHub 正式版。也可在设置的「关于 AutoCheckIn」中手动检查。");
   gap(items,12);
   newsItem(items,R.drawable.ic_alarm,blue,pale,"重新打卡时等待定位刷新","从上次成功页返回后，应用会等待定位刷新。仍在范围外时停止，不提交。");
   gap(items,12);
@@ -817,7 +972,7 @@ public class Main extends Activity {
   items.addView(thanks,-1,-2);
   shell.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
   shell.addView(btn("知道了",dark?bg:card,blue,()->newsDialog.dismiss()),-1,-2);
-  newsDialog=new AlertDialog.Builder(this).setView(shell).create();
+  newsDialog=new Popup(this).setView(shell).create();
   newsDialog.setOnDismissListener(d->{
    if(newsDialog==d)newsDialog=null;
    if(visible.get()==this&&!isFinishing()&&!isDestroyed())probeWindow(0);
@@ -832,7 +987,7 @@ public class Main extends Activity {
      TextView link=txt(SUPPORT_URL,15,ink,false);
      link.setTextIsSelectable(true);
      link.setPadding(dp(24),dp(16),dp(24),dp(12));
-     new AlertDialog.Builder(this).setTitle("无法打开爱发电")
+     new Popup(this).setTitle("无法打开爱发电")
       .setMessage("请长按复制链接，在浏览器中打开。").setView(link)
       .setPositiveButton("关闭",null).show();
     }
@@ -853,7 +1008,7 @@ public class Main extends Activity {
  }
  void clearTarget(){
   if(!MockLocation.hasTarget(this)){toast("尚未设置目标位置");return;}
-  new AlertDialog.Builder(this)
+  new Popup(this)
    .setMessage("清除当前目标位置？未重新选点前，计划仍会触发检查，但不会进入打卡流程。")
    .setNegativeButton("取消",null).setPositiveButton("清除",(d,i)->{
     if(Flow.busy.get()||MockLocation.manual()){toast("请先结束任务或关闭虚拟定位");return;}
@@ -868,10 +1023,14 @@ public class Main extends Activity {
   int resource,color;
   switch(label){
    case "通知与提醒":resource=R.drawable.ic_bell;color=0;break;
+   case "后台健康检查":resource=R.drawable.pulse;color=2;break;
+   case "山景随时间变化":resource=R.drawable.theme_sun;color=1;break;
+   case "导航与排序触感":resource=R.drawable.ic_sliders;color=1;break;
    case "权限与后台":resource=R.drawable.ic_shield;color=0;break;
    case "使用帮助":resource=R.drawable.guide_bulb;color=0;break;
    case "关于 AutoCheckIn":resource=R.drawable.ic_alarm;color=0;break;
    case "无障碍服务":resource=R.drawable.ic_access;color=0;break;
+   case "电池优化":resource=R.drawable.ic_shield;color=1;break;
    case "后台与自启动":resource=R.drawable.ic_layers;color=1;break;
    case "精确闹钟":resource=R.drawable.ic_alarm;color=3;break;
    case "全屏通知权限":case "通知权限":resource=R.drawable.ic_bell;color=0;break;
@@ -892,7 +1051,7 @@ public class Main extends Activity {
    case "外观主题":resource=R.drawable.ic_contrast;color=1;break;
    case "隐私说明与使用风险":resource=R.drawable.ic_shield;color=0;break;
    case "高级设置":resource=R.drawable.ic_gear;color=5;break;
-   default:return;
+   default:resource=R.drawable.ic_gear;color=0;break;
   }
   ImageView mark=symbol(resource,color==4?negative():blue,0);
   int inset=dp(3);
@@ -938,7 +1097,7 @@ public class Main extends Activity {
   if(!standalone&&MockLocation.manual()){toast("请先在任务页关闭虚拟定位");return;}
   String issue=Observation.issue(this,standalone);
   if(!issue.isEmpty()){
-   new AlertDialog.Builder(this).setTitle("虚拟定位 · 准备").setMessage(issue)
+   new Popup(this).setTitle("虚拟定位 · 准备").setMessage(issue)
     .setPositiveButton("去设置",(d,i)->{
      if(!standalone&&!Access.issue(this).isEmpty())open(0);
      else if(!MockLocation.hasTarget(this))openMapPicker();
@@ -957,7 +1116,7 @@ public class Main extends Activity {
    }catch(Exception failure){toast("开启失败，请检查定位权限和目标位置");draw();}
    return;
   }
-  new AlertDialog.Builder(this).setTitle("仅测试定位 · 观察得力e+")
+  new Popup(this).setTitle("仅测试定位 · 观察得力e+")
    .setMessage(DeliState.hint(this)+"\n\n打开得力e+ 后只观察页面，不会点击重新定位或打卡。页面可能仍显示上次的位置。\n\n模拟定位会影响其他应用。请保持亮屏，不要操作打卡页面。30 秒后自动停止，也可在通知栏点「停止运行」。\n\n结束后到「记录」查看最后观察结果。观察结束不代表定位成功。")
    .setNegativeButton("取消",null)
    .setNeutralButton("地图选点",(d,i)->openMapPicker())
@@ -967,9 +1126,17 @@ public class Main extends Activity {
  boolean[] checks(){return new boolean[]{Access.issue(this).isEmpty(),exact(this),notifications()};}
  void permissions(){
   String msg=Preflight.issues(this);
-  new AlertDialog.Builder(this).setTitle("检测结果")
+  new Popup(this).setTitle("检测结果")
    .setMessage((msg.isEmpty()?"可检测项已就绪":"待检查\n"+msg)+"\n\n"+Info.guide())
    .setPositiveButton("查看设置",(d,x)->{tab=2;draw();}).setNegativeButton("关闭",null).show();
+ }
+ void openBatterySettings(){
+  toast("在全部应用中找到 AutoCheckIn，选择「不优化」或「无限制」");
+  try{
+   startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+  }catch(ActivityNotFoundException|SecurityException unavailable){
+   openDetails();
+  }
  }
  void openDetails(){
   try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}

@@ -12,7 +12,7 @@ public class Trial extends BroadcastReceiver {
  static void choose(Main m){
   String[] labels={"20 秒","3 分钟","10 分钟","2 小时","8 小时"};
   long[] delay={20000,180000,600000,7200000,28800000};
-  new AlertDialog.Builder(m).setTitle("锁屏试运行 · 不提交")
+  new Popup(m).setTitle("锁屏试运行 · 不提交")
    .setItems(labels,(d,i)->scheduleTrial(m,delay[i],labels[i])).show();
  }
  static void scheduleTrial(Main m,long delay,String label){

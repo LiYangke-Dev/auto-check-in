@@ -13,9 +13,9 @@ final class DeviceSetup {
  void open(){
   ScrollView scroll=new ScrollView(m);
   form=m.stack(false);form.setPadding(m.dp(20),m.dp(8),m.dp(20),m.dp(12));scroll.addView(form);
-  dialog=new AlertDialog.Builder(m).setTitle("新手引导").setView(scroll)
+  dialog=new Popup(m).setTitle("新手引导").setView(scroll)
    .setNegativeButton("关闭",null).setNeutralButton("使用文档",null).create();
-  dialog.setOnDismissListener(d->{if(m.setup==this){m.setup=null;if(!m.isDestroyed()&&!m.isFinishing()){m.draw();m.probeWindow(0);m.maybeNews();}}});
+  dialog.setOnDismissListener(d->{if(m.setup==this){m.setup=null;if(!m.isDestroyed()&&!m.isFinishing()){m.draw();m.probeWindow(0);m.maybeNews();if(Main.visible.get()==m)m.updater.resume();}}});
   dialog.show();
   dialog.getButton(-3).setOnClickListener(v->Manual.show(m));
   refresh();
@@ -34,6 +34,11 @@ final class DeviceSetup {
    Protection.clear(m);
    dialog.setTitle("基础设置已完成");
    text("任务会自动检查运行条件。首次使用建议先做一次不提交试运行。");
+   Preflight.BatteryStatus battery=Preflight.batteryStatus(m);
+   if(battery!=Preflight.BatteryStatus.EXEMPT){
+    text("电池优化"+battery.label+"。为减少熄屏延迟，建议在系统中为 AutoCheckIn 选择「不优化」。");
+    action("检查电池优化",m::openBatterySettings);
+   }
    if("manual".equals(UnlockSettings.mode(m))){
     text("当前为手动解锁，锁屏运行时需要本人操作。");
     action("选择解锁方式",()->new UnlockSettings(m).show());

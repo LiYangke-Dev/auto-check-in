@@ -125,7 +125,7 @@ public class MapPicker extends Activity {
 
  @Override protected void onCreate(Bundle savedInstanceState) {
   int theme = Timer.p(getApplicationContext()).getInt("theme", 0);
-  dark = theme == 2 || (theme == 0 && (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
+  dark = theme == 3 || theme == 2 || (theme == 0 && (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
   setTheme(dark ? R.style.AppThemeDark : R.style.AppThemeLight);
   super.onCreate(savedInstanceState);
   setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
