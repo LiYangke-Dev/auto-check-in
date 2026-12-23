@@ -27,15 +27,6 @@
 - **锁屏运行**　支持自动亮屏、解锁，打卡成功后可返回桌面或熄屏锁屏。
 - **试运行与记录**　亮屏或锁屏都能测试到提交前。可查看运行明细、日历和月报。
 
-## 真机预览
-
-<p align="center">
-  <a href="docs/preview/tasks.png"><img src="docs/preview/tasks.png" width="32%" alt="任务首页"></a>
-  <a href="docs/preview/records.png"><img src="docs/preview/records.png" width="32%" alt="运行记录"></a>
-  <a href="docs/preview/settings.png"><img src="docs/preview/settings.png" width="32%" alt="设置"></a>
-</p>
-<p align="center">任务 · 记录 · 设置<br><sub>点击查看大图，个人配置和运行数据已隐藏。</sub></p>
-
 ## B 站视频
 
 <table>
