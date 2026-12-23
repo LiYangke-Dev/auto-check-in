@@ -1,13 +1,23 @@
 # AutoCheckIn
 
+[![爱发电 · 支持开发者](.github/afdian.svg)](https://afdian.com/a/LiYangke-Dev)
+
 **AutoCheckIn 是一款用于得力e+ 的安卓自动打卡工具。** 设好时间和重复日期后，手机可以按计划亮屏、解锁、打开得力e+ 并打卡。支持在打卡成功后自动锁屏，运行结果可在「记录」页查看。
 
 **[下载 Android 安装包（v1.2.0）](https://github.com/LiYangke-Dev/auto-check-in/releases/download/v1.2.0/AutoCheckIn-v1.2.0.apk)** · 适用 Android 9 及以上 · [发布说明与校验值](https://github.com/LiYangke-Dev/auto-check-in/releases/tag/v1.2.0)
 
-## 视频教程
+## B 站视频
 
-- **[安卓设置教程](https://www.bilibili.com/video/BV1JJURzZEEM/)**（B 站 · 约 7 分钟）从安装、权限设置到锁屏试运行和定时计划。
-- **[手机实机演示](https://www.bilibili.com/video/BV13vURzmErW/)**（B 站 · 28 秒）快速了解 AutoCheckIn 在手机上如何运行。
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://www.bilibili.com/video/BV1JJURzZEEM/"><img src=".github/videos/tutorial.jpg" alt="在 B 站观看 AutoCheckIn 安卓设置教程" width="100%"><br><strong>安卓设置教程</strong></a><br>约 7 分钟
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://www.bilibili.com/video/BV13vURzmErW/"><img src=".github/videos/demo.jpg" alt="在 B 站观看 AutoCheckIn 手机实机演示" width="100%"><br><strong>手机实机演示</strong></a><br>28 秒
+    </td>
+  </tr>
+</table>
 
 ## 第一次怎么用
 
@@ -29,6 +39,16 @@
 先核对当前账号和已有计划，避开任务执行时段。进入「设置 → 关于 AutoCheckIn → 检查更新」，或下载上方 APK 覆盖安装。不要卸载旧版，卸载会清空本地数据。升级后请核对任务和无障碍连接。
 
 </details>
+
+## 项目结构
+
+| 目录与文件 | 用途 |
+| --- | --- |
+| [src/](src/) | 应用界面、定时任务、自动执行与锁屏处理 |
+| [res/](res/) · [assets/](assets/) | 图标、界面资源、内置地图和离线手册 |
+| [AndroidManifest.xml](AndroidManifest.xml) | 应用版本、权限和系统服务声明 |
+| [test/](test/) · [test.ps1](test.ps1) | 测试用例与本地测试入口 |
+| [build.ps1](build.ps1) · [GitHub Actions](.github/workflows/check.yml) | 构建 APK、验证签名和自动检查 |
 
 <details>
 <summary>开发、构建与反馈</summary>
@@ -56,6 +76,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 [非商业使用许可](LICENSE) · 允许个人免费使用和修改，禁止商用、倒卖和变相收费。欢迎分享项目链接，另行分发请遵守许可条款。
 
-作者 **LiYangke-Dev**、**AAAsuperman** · [爱发电支持开发者](https://afdian.com/a/LiYangke-Dev)
+作者 **LiYangke-Dev**、**AAAsuperman**
 
 第三方组件 [Leaflet](assets/leaflet-LICENSE.txt)、[Roboto Mono](assets/RobotoMono-OFL.txt) 沿用各自许可。底图来自高德，搜索通过 Photon 使用 OpenStreetMap 数据。
+
+## 支持开发者
+
+如果 AutoCheckIn 帮到了你，欢迎给项目点个 Star，或在 [爱发电](https://afdian.com/a/LiYangke-Dev) 请我们喝杯咖啡。赞助完全自愿，所有功能均可免费使用。
