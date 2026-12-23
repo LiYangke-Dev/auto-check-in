@@ -1,5 +1,7 @@
 # AutoCheckIn
 
+**免费使用与修改，仅限非商业用途。禁止商用、倒卖和变相收费。** 详见 [非商业使用许可协议](LICENSE)。
+
 [![爱发电 · 支持开发者](.github/afdian.svg)](https://afdian.com/a/LiYangke-Dev)
 
 Android 上的得力e+ 考勤辅助工具。用内置地图选择位置，设置执行计划，通过无障碍服务观察页面并执行操作。支持亮屏、锁屏试运行和本地运行记录。
@@ -119,7 +121,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 软件作者：**LiYangke-Dev** **AAAsuperman**
 
-地图界面使用 [Leaflet](assets/leaflet-LICENSE.txt)，底图来自高德，搜索通过 Photon 使用 OpenStreetMap 数据。项目自身尚未指定开源许可证。公开分发前需确认第三方服务条款、素材授权及发布签名。
+本项目采用 [AutoCheckIn 非商业使用许可协议](LICENSE)。个人可在获得授权并遵守单位规定的前提下免费用于本人考勤，也可自行修改、编译和使用。禁止改名转卖、收费代装、付费群分发及捆绑销售。欢迎分享本仓库链接，另行分发源码或安装包须按协议取得许可。
+
+地图界面使用 [Leaflet](assets/leaflet-LICENSE.txt)，数字字体使用 [Roboto Mono](assets/RobotoMono-OFL.txt)。第三方组件沿用各自的许可。底图来自高德，搜索通过 Photon 使用 OpenStreetMap 数据，相关服务和数据适用各自条款。
 
 ## 支持开发者
 
